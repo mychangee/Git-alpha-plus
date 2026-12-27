@@ -20,6 +20,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
   - [ ] `git show origin/main:docs/execution-plan.md`
   - [ ] `git show origin/main:admin/theme-options.php`
 - [ ] Confirm local `main` matches `origin/main` before starting PR0. Push the plan commit if `git show origin/main:docs/execution-plan.md` fails.
+- [ ] Confirm `gh auth status` succeeds before relying on automated PR creation. If authentication is missing, record the manual GitHub PR fallback in `docs/execution-log.md`.
 - [ ] Use a bounded local poll for owner progress. Record each audit result in `docs/execution-log.md`.
 - [ ] Post a one-line status line to the operator only when a PR opens, a head changes, a verdict lands, a merge lands, a blocker appears or clears, or the operator must decide.
 - [ ] Keep a tick budget of 30 minutes. Stop an owner that has produced no side effect in two ticks, record the stuck reason, and dispatch a replacement.
@@ -287,7 +288,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Build.**
 
-- [ ] Before changing login behavior, confirm a public HTTPS test site or operator-approved tunnel and a real WeChat test account are available. Record the blocker in `docs/weauth-protocol-findings.md` if either is missing and stop for the operator.
+- [ ] Before changing login behavior, confirm a public HTTPS test site or operator-approved tunnel and a real WeChat test account are available. `https://www.mychangee.com` was reachable with WordPress 8.2.23 and an active Git-alpha theme, but it is a live site with a certificate expiring 2026-12-31, so use a staging clone or subdomain unless the operator approves a production diagnostic window. Record any blocker in `docs/weauth-protocol-findings.md` and stop for the operator.
 - [ ] Add staging-only logging in `weauth_oauth_init()` and `get_weauth_qr()` that records request method, query keys, post keys, referer, user agent, remote address, and QR response keys without cookies, secrets, or real openid values.
 - [ ] Run two real WeChat scans against the public HTTPS test site, replay a valid callback, alter the `user` JSON, alter `sk`, and retry an expired QR code. Record the redacted observed protocol, signature fields, source address, and replay result in `docs/weauth-protocol-findings.md`, then remove the temporary logging before commit.
 - [ ] Branch the callback implementation on the recorded finding. When signed callback fields exist, verify signature, timestamp, and nonce. When no signature exists, record the unsigned callback as a blocking risk, fail closed on auto-login and auto-registration, and stop for the operator decision on replacing the provider.
@@ -521,6 +522,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Operator decisions recorded on 2026-12-28. PR2 may add the `git_pay_orders` table. The current database has no duplicate `wx_openid` users. Email binding stays optional and changes `user_email` only after email verification. The WeAuth callback protocol is owned by the PR3 owner and recorded in `docs/weauth-protocol-findings.md` after a real WeChat scan.
 - [ ] The plan assumes the existing theme is compatible with PHP 8.2 once PR1, PR3, and PR4 port the selected fixes. Validate this in the PR4 lint lane before merging.
 - [ ] PR3 is blocked until the operator provides a public HTTPS test site or approved tunnel and a real WeChat test account for the callback protocol capture. If the captured callback is unsigned and has no server-side verification path, PR3 stops for a provider decision.
+- [ ] Operator answers recorded on 2026-12-28. Local `main` pushes to origin are allowed. `gh` 2.45.0 is installed at `/home/opencode/.local/bin/gh`; authentication is still required before automated PR creation. Email verification tests use `/tmp/wordpress-mail.log` capture, not live SMTP. The public HTTPS candidate `https://www.mychangee.com` returned HTTP 200 with WordPress 8.2.23, an active `Git-alpha` theme, `/wp-login.php` 200, `/wp-json/` 200, and `/weauth` 301 to `/weauth/`; its TLS certificate expires on 2026-12-31. Treat it as a live site and prefer a staging clone or subdomain for PR3 diagnostics.
 
 ## Appendix B. Alternatives rejected
 
