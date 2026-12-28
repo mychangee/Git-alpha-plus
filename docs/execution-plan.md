@@ -6,7 +6,7 @@
 
 One box is one unit of work. Every box names the evidence that checks it. A nested box is a sub-step of the box above it. Check a box only when its evidence exists, a file, a log line, a screenshot, a test run, or a SHA. The body is a how-to. The appendices explain and record.
 
-The program runs `~/.config/opencode/skills/poteto-mode/playbooks/autopilot-stack.md`. The operator merges each PR after its review gate. PR0 through PR4 wait for the operator's explicit go before execution starts.
+The program runs `~/.config/opencode/skills/poteto-mode/playbooks/autopilot-stack.md`. The operator merges each PR after its review gate. All PRs wait for the operator's explicit go before execution starts.
 
 Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
@@ -29,7 +29,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 ### Spawn owners
 
 - [ ] Spawn one owner per PR with the full lifecycle from `~/.config/opencode/skills/poteto-mode/playbooks/autopilot-stack.md`.
-- [ ] Follow this dependency graph. Start dependent work only after its parent merges.
+- [ ] Follow this dependency graph. Start base-dependent work after its parent merges, and start a stacked child after its parent reaches code-ready.
   - [ ] PR0 is first. PR0 branches from `main`.
   - [ ] PR1 branches from `main` after PR0 merges.
   - [ ] PR2 branches from `main` after PR1 merges.
@@ -39,7 +39,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 - [ ] Hold the file boundaries. PR0 touches only `tests/docker-compose.yml`, `tests/setup-wp.sh`, `tests/seed.php`, `tests/smoke.sh`, `tests/mu-plugins/**`, `.github/workflows/**`, and `docs/execution-log.md`.
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/seed-payments.php`, and `tests/test-payments.php`.
-- [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `docs/weauth-protocol-findings.md`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
+- [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
 - [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, and `tests/test-hardening.php`.
 - [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
 - [ ] Hold the review gate. PR1, PR2, PR3, and PR4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
@@ -48,17 +48,17 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 ### PR mechanics, for every PR
 
 - [ ] Resolve the forge once. Default to `gh`; if `command -v origin` succeeds and Origin can resolve the repository, use `origin pr` for every PR operation. If neither CLI exists, push the branch and have the operator open the PR on GitHub, recording that fallback. Never require `gt`.
-- [ ] Open the PR ready, never draft, per `playbooks/opening-a-pr.md`. Use the run's built-in PR tool when it has one, else `gh pr create --base <base-branch>`. When no PR CLI exists, hand the operator the branch name and GitHub compare link.
+- [ ] Open the PR ready, never draft, per `~/.config/opencode/skills/poteto-mode/playbooks/opening-a-pr.md`. Use the run's built-in PR tool when it has one, else `gh pr create --base <base-branch>`. When no PR CLI exists, hand the operator the branch name and GitHub compare link.
 - [ ] Run the repo's lint and typecheck once before the PR-facing push. Push with hooks on.
 - [ ] Run `/deslop` before each commit and `/no-comments` before review.
-- [ ] Triage every Bugbot and security-reviewer comment per `../references/bugbot-triage.md`.
+- [ ] Triage every Bugbot and security-reviewer comment per `~/.config/opencode/skills/poteto-mode/references/bugbot-triage.md`.
 - [ ] Rebase onto current trunk before the code-ready report and babysit. Keep that merge base in fix rounds. Rebase again only at merge prep, on a `git merge-tree` conflict with trunk, or on a CI failure that comes from a change on trunk.
 
 ### Verdict and merge, for every PR
 
 - [ ] At the code-ready head SHA and at each later push that changes the patch, run the swarm per `~/.config/opencode/skills/swarm/SKILL.md`. One gates lane. The ten live lanes from the PR's **Verify, live** block. The perf lane from its **Verify, perf** block. Two or more audit lanes, each with its own focus, that read the diff and the receipts and distrust the PR body. The root audits the receipts in the merge-ready report before the verdict.
 - [ ] Clean only when every lane is `PASS`. Findings go back to the owner, including a defect that a lane filed as a note. A new head gets a fresh swarm and a fresh verdict.
-- [ ] PR0 and PR1 merge to `main` by the operator's squash merge after the review gate. PR2 through PR5 form one stack whose base is `main`. The operator lands the stack bottom-up from PR2 to PR5 into `main`.
+- [ ] PR0 and PR1 merge to `main` by the operator's squash merge after their gates, with no review gate on PR0. PR2 through PR5 form one stack whose base is `main`. The operator lands the stack bottom-up from PR2 to PR5 into `main`.
 
 ### Boot recipe, for every live lane
 
@@ -66,6 +66,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 - [ ] `git fetch origin <head-branch> && git checkout <head SHA>`.
 - [ ] Copy the theme into the running WordPress container or mount the worktree at `/var/www/html/wp-content/themes/Git-alpha`.
+- [ ] Give each lane a unique `COMPOSE_PROJECT_NAME` and host HTTP port, for example through `WORKER_PORT`, when lanes run in parallel. Never share container names or port `8080` across concurrent lanes.
 - [ ] Run `./tests/setup-wp.sh` and wait for `smoke: ready` in `/tmp/wordpress-setup.log`.
 - [ ] Deliver input only through `control-ui`, `curl`, or `wp-cli`. Read `debug.log` and the MySQL query log as read-only diagnostics.
 - [ ] Save every screenshot to `/tmp/swarm-<pr-id>/worker-<n>/<slug>.png` and return the paths with the report.
@@ -87,9 +88,9 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Build.**
 
 - [ ] Define a PHP 8.2 Apache WordPress service, a MySQL 8 service, and a WP-CLI service in `tests/docker-compose.yml`, with health checks for the database and web service.
-- [ ] Make `tests/setup-wp.sh` install WordPress, activate `Git-alpha`, enable `WP_DEBUG_LOG`, and seed one administrator, one subscriber, three posts with categories, one page, and one comment through `tests/seed.php`.
+- [ ] Make `tests/setup-wp.sh` idempotently install WordPress, activate `Git-alpha`, enable `WP_DEBUG_LOG`, and seed one administrator, one subscriber, three posts with categories, one page, one comment, and one sidebar text widget through `tests/seed.php`.
 - [ ] Install `tests/mu-plugins/test-capture.php` to capture `wp_mail` output in `/tmp/wordpress-mail.log` and allow per-test stubs through the `pre_http_request` filter.
-- [ ] Make `tests/smoke.sh` assert HTTP 200 for the home page and login page, a non-empty front page body, no `PHP Fatal error` in `debug.log`, and record the baseline `PHP Warning` count in `/tmp/wordpress-baseline.json`.
+- [ ] Make `tests/smoke.sh` clear `debug.log` at the start, assert HTTP 200 for the home page and login page, a non-empty front page body, no `PHP Fatal error` in `debug.log`, and record the baseline `PHP Warning` count in `/tmp/wordpress-baseline.json`. Support `--lint` to run the container PHP lint command.
 - [ ] Copy the baseline p95 response time, SQL query count, and warning count into `docs/execution-log.md`.
 - [ ] Add a PHP lint job that runs `find . -name '*.php' -not -path './tests/*' -print0 | xargs -0 -n1 php -l` inside the PHP container.
 
@@ -148,7 +149,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Add a helper that reads only known option ids from `$theme_options`, validates each value against its `type`, and preserves array values for `checkboxs`.
 - [ ] Add `wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce')` to the update, test, and reset forms.
 - [ ] Verify `current_user_can('manage_options')` and `check_admin_referer('git_theme_options_save', 'git_theme_options_nonce')` before any update, reset, or test action.
-- [ ] Save the sanitized option map with `update_option('git_options_setup', $sanitized)` instead of raw `$_POST`, then redirect with `wp_safe_redirect()` and `exit`.
+- [ ] Save the sanitized option map with `update_option('git_options_setup', $sanitized)` instead of raw `$_POST`, cast the panel redirect value with `absint()`, then redirect with `wp_safe_redirect()` and `exit`.
 - [ ] Make `git_get_option()` return the stored value, the configured default, then an empty string, without undefined array key notices.
 - [ ] Guard every `$_GET['update']`, `$_GET['reset']`, `$_GET['test']`, and `$_GET['panel']` read and every optional `$option['before']` or `$option['desc']` access in `admin/theme-options.php` so the options page emits no undefined-key notices.
 
@@ -212,17 +213,20 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Build.**
 
-- [ ] Add a `git_pay_orders` database table with unique `order_id`, post id, user id, amount, status, access token hash, and timestamps. Create and migrate it in a versioned `after_setup_theme` upgrade routine guarded by `git_pay_orders_db_version`, and show an admin notice if creation fails.
+- [ ] Add a `git_pay_orders` database table with unique `order_id`, order type, post id, user id, amount, status, access token hash, and timestamps. Create and migrate it in a versioned `after_setup_theme` upgrade routine guarded by `git_pay_orders_db_version`, and show an admin notice if creation fails.
 - [ ] Add a legacy compatibility path for existing `pay_log` purchases so previously purchased anonymous content still unlocks after the new order table is introduced.
-- [ ] Add `tests/seed-payments.php` to create a paid post with server-side price metadata, a user with points, a previous `pay_log` record, and a local Payjs callback stub.
+- [ ] Add `tests/seed-payments.php` to create a paid post with server-side price metadata, a password-protected shortcode page with per-post password metadata, a user with points, a previous `pay_log` record, a local Payjs callback stub, and the Payjs test options.
 - [ ] Make `payjs_view` calculate the payment amount from server-side paid post metadata instead of trusting `$_POST['money']`, and reject a price that does not match the stored value.
+- [ ] Create a `git_pay_orders` row when `payjs_view` starts payment, with a unique order id, post id, expected server-side amount, and pending status.
+- [ ] Replace the `checkpayjs` transient lookup with a `git_pay_orders` lookup that verifies the order id belongs to the post and has paid status before revealing content.
 - [ ] Replace `addcode` with a server endpoint that marks a verified paid order and returns a server-generated access token. Require a nonce and reject unknown order ids.
 - [ ] Make `getcontent` return paid content only when the current request presents a valid token hash for that order and post, when a legacy `pay_log` record matches, or when the current user has an accepted points record.
 - [ ] Make `check_code` compare submitted codes with active server-side token hashes and rate-limit failed attempts by IP and post id.
 - [ ] Make `pay_buy` use `get_current_user_id()`, read the required points from server-side post metadata, require a nonce, reject non-positive prices, and perform the deduction inside a transaction or single conditional insert.
-- [ ] Make `pass_view` verify a per-post password stored in post metadata instead of the global `git_mp_code`, and require login or a nonce when appropriate.
-- [ ] Change `modules/push.php` to exit immediately when `return_code` is not 1, validate `attach`, `total_fee`, and `out_trade_no`, match the amount against the stored order, and mark the order paid in one conditional update so duplicate callbacks do nothing.
-- [ ] Change `pay_chongzhi` to require login and a nonce, validate a positive amount from the current user session, and ignore client-supplied user ids.
+- [ ] Define the per-post password metadata field for `pass_view` and add a one-time migration or explicit fallback for posts that still rely on the global `git_mp_code`.
+- [ ] Make `pass_view` verify the per-post password stored in post metadata and require login or a nonce when appropriate.
+- [ ] Change `modules/push.php` to exit immediately when `return_code` is not 1, look up `out_trade_no` in `git_pay_orders`, verify order type, amount, and post or user binding, and mark the order paid in one conditional update so duplicate callbacks do nothing.
+- [ ] Change `pay_chongzhi` to require login and a nonce, validate a positive amount from the current user session, ignore client-supplied user ids, and create a `git_pay_orders` recharge row before calling Payjs.
 - [ ] Update `assets/js/pay.js` and `pages/chongzhi.php` to receive nonces through `wp_localize_script` and use the revised endpoints.
 
 **You see.**
@@ -237,7 +241,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-payments.php` and run `wp eval-file tests/test-payments.php`. Assert anonymous denial, nonce denial, one-time token consumption, server-side price enforcement, amount mismatch rejection, legacy `pay_log` compatibility, duplicate order idempotency, and sequential overdraw rejection.
+- [ ] Add `tests/test-payments.php` and run `wp eval-file tests/test-payments.php`. Assert anonymous denial, nonce denial, one-time token consumption, server-side price enforcement, amount mismatch rejection, pending order rejection in `checkpayjs`, legacy `pay_log` compatibility, duplicate order idempotency, and sequential overdraw rejection.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
@@ -283,14 +287,17 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Edit `pages/weauth.php`.
 - [ ] Edit `include/avatar.php`.
 - [ ] Create `docs/weauth-protocol-findings.md`.
+- [ ] Create `tests/fixtures/weauth-callback.json`.
 - [ ] Create `tests/seed-weauth.php`.
 - [ ] Create `tests/test-weauth.php`.
 
 **Build.**
 
 - [ ] Before changing login behavior, confirm a public HTTPS test site or operator-approved tunnel and a real WeChat test account are available. The operator approved a local Docker plus temporary HTTPS tunnel setup and can provide a WeChat test account later, but deferred the scan on 2026-12-28. If the operator has not scheduled the scan when PR3 starts, stop PR3 at this box and continue only PR0 through PR2. `https://www.mychangee.com` was reachable with WordPress 8.2.23 and an active Git-alpha theme, but it is a live site with a certificate expiring 2026-12-31, so use a staging clone or subdomain unless the operator approves a production diagnostic window. Record any blocker in `docs/weauth-protocol-findings.md` and stop for the operator.
+- [ ] Install `cloudflared` into `/home/opencode/.local/bin` if missing, start the local Docker stack, expose port `8080` through a temporary HTTPS tunnel, update the test site `home` and `siteurl` to the tunnel URL, and stop the tunnel after capture.
 - [ ] Add staging-only logging in `weauth_oauth_init()` and `get_weauth_qr()` that records request method, query keys, post keys, referer, user agent, remote address, and QR response keys without cookies, secrets, or real openid values.
-- [ ] Run two real WeChat scans against the public HTTPS test site, replay a valid callback, alter the `user` JSON, alter `sk`, and retry an expired QR code. Record the redacted observed protocol, signature fields, source address, and replay result in `docs/weauth-protocol-findings.md`, then remove the temporary logging before commit.
+- [ ] Run two real WeChat scans against the public HTTPS test site, replay a valid callback, alter the `user` JSON, alter `sk`, and retry an expired QR code. Record the redacted observed protocol, signature fields, source address, and replay result in `docs/weauth-protocol-findings.md`, save a redacted fixture to `tests/fixtures/weauth-callback.json`, then remove the temporary logging before commit.
+- [ ] Stub the external QR endpoint through `pre_http_request` for automated live lanes while keeping real service calls only for the protocol capture.
 - [ ] Branch the callback implementation on the recorded finding. When signed callback fields exist, verify signature, timestamp, and nonce. When no signature exists, record the unsigned callback as a blocking risk, fail closed on auto-login and auto-registration, and stop for the operator decision on replacing the provider.
 - [ ] Add `tests/seed-weauth.php` to create the `weauth` page, enable the WeAuth options, and configure a deterministic callback fixture for stubbed live lanes.
 - [ ] Apply the PHP 8 fixes inside PR3-owned files, covering the `include/avatar.php` parameter order and `simple_local_avatar` shape, the `baidu_record($post_id = null)` signature, and the `is_array($result)` guard before `array_key_exists` in `include/server.php`.
@@ -319,7 +326,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-weauth.php` and run `wp eval-file tests/test-weauth.php`. Assert token length and entropy shape, transient key consistency, malformed JSON rejection, the signed or unsigned callback fixture recorded in `docs/weauth-protocol-findings.md`, openid lookup reuse, one-time ticket deletion, pending email token expiry, valid confirmation, duplicate email rejection, and reused confirmation rejection.
+- [ ] Add `tests/test-weauth.php` and run `wp eval-file tests/test-weauth.php`. Assert token length and entropy shape, transient key consistency, malformed JSON rejection, the signed or unsigned callback fixture in `tests/fixtures/weauth-callback.json`, openid lookup reuse, one-time ticket deletion, pending email token expiry, valid confirmation, duplicate email rejection, reused confirmation rejection, and binding request rate limits.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
@@ -380,10 +387,13 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Replace the hidden-field login captcha with a server-side transient answer keyed by a signed cookie or nonce and verify it in `login_form_login` and `register_post`.
 - [ ] Replace the `X-Forwarded-For` and flat file IP registration limit with `$_SERVER['REMOTE_ADDR']` and atomic option or transient increments guarded by `registration_errors`.
 - [ ] Remove plaintext passwords from `git_register_mail` and the failed-login notification, and guard every direct `$_POST` read in `include/user.php` and `include/email.php`.
+- [ ] Move the `comment_mail_notify` column check and `ALTER TABLE` out of `comment_mail_notify()` into a versioned upgrade routine, and use `$wpdb->prepare()` for the per-comment flag update in `include/email.php`.
+- [ ] Enable SSL peer verification and a bounded timeout in the `curl_post()` helper in `functions.php`.
 - [ ] Fix `git_registration_redirect` to define `$redirect_url` for every branch, use a reachable custom URL condition, and remove undefined `$user_id`.
 - [ ] Use `hash_equals` for `git_login_protection` and return early when its query key is missing.
 - [ ] Port the selected PHP 8 warning fixes inside PR4-owned files from the `Git-alpha-tmp/Git-alpha-12.4.1` snapshot, covering breadcrumb category checks, `git_page_id` null handling, taxonomy meta array checks, single post category checks, `sitemap` argument removal, comment counter initialization, SEO excerpt scope, and undefined `$case`. Files owned by PR1 and PR3 handle their own warnings.
 - [ ] Replace `error_reporting(E_ALL ^ E_NOTICE)` in `theme-metabox.php` and `theme-widgets.php` with proper initialization and guards.
+- [ ] Add live-lane fixture setup in `tests/test-hardening.php` to enable the captcha, registration IP limit, welcome email, and login failure notification options for the PR4 flows.
 - [ ] Convert direct SQL interpolation in the points classes, points admin search, points shortcode, `git_check`, and `git_page_id` to `$wpdb->prepare()`, cast numeric ids and limits, and whitelist order and orderby fields.
 - [ ] Escape dynamic values at output boundaries in `functions.php`, `single.php`, and theme widget markup with `esc_html`, `esc_attr`, and `esc_url` while keeping intentional HTML option outputs unchanged.
 - [ ] Remove `CURLOPT_PROTOCOLS` from `Payjs.php` and enable SSL peer verification.
@@ -398,7 +408,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-hardening.php` and run `wp eval-file tests/test-hardening.php`. Assert captcha answer acceptance and rejection, IP limit blocks the real remote address, SQL helper rejects an injection string, `git_page_id` returns 0 when missing, and the hardened output helpers escape quotes.
+- [ ] Add `tests/test-hardening.php` and run `wp eval-file tests/test-hardening.php`. Assert captcha answer acceptance and rejection, IP limit blocks the real remote address, SQL helper rejects an injection string, `git_page_id` returns 0 when missing, the hardened output helpers escape quotes, and the Payjs request rejects an untrusted self-signed HTTPS stub.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
@@ -458,14 +468,16 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Build.**
 
 - [ ] Add a helper that schedules single events with `wp_schedule_single_event` and dispatch asynchronous callbacks for Weibo sync, Baidu submit, Baidu record checks, and ServerChan pushes with five second HTTP timeouts and retry metadata.
-- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, `sc_send`, and `get_weauth_qr`; read only cached post meta during page rendering.
+- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, and `sc_send`; leave the bounded five-second `get_weauth_qr` request from PR3 in place and read only cached post meta during page rendering.
 - [ ] Limit `modules/updates.php` to a five second timeout and run its check only on cron or a rate-limited admin request, not on every transient write.
+- [ ] Move the Bing login background fetch in `custom_login_head()` out of the login request into a cached background task with a bounded timeout and fallback image.
 - [ ] Batch user points and comment counts in the admin users list into grouped queries or a cached option keyed by user id.
 - [ ] Key the comment author count transient by the commenter email hash instead of the shared `author_count` key.
 - [ ] Move the three `update_option` calls in `git_attachment_display_settings` off `after_setup_theme` into a versioned one-time upgrade routine guarded by an option version, so existing sites apply it once without writing on every request.
 - [ ] Fix the `wp_compress_html` loop bound, initialize the output buffer, and make the feature opt-in with a size guard.
 - [ ] Quote tag names before all regex passes in `tag_link`, keep the `$case` fix from PR4 intact, and limit the filter to front-end content.
 - [ ] Add a cache version to the widget cache key and bump it on `save_post`, `comment_post`, and `wp_set_comment_status`.
+- [ ] Add live-lane fixture setup in `tests/test-performance.php` to create twenty users, enable the sidebar widget cache and external sync options, and register delayed local HTTP stubs for Weibo, Baidu, and ServerChan.
 - [ ] Self-host the front-end scripts and styles currently loaded from `cdn.bootcss.com` and jsDelivr under `assets/vendor/`, replace the random avatar jsDelivr URL in `include/avatar.php`, register assets through `wp_enqueue_scripts`, and version them with `filemtime()` or the theme version.
 - [ ] Remove unused `get_Yunluo_Notice` if no template or hook references it remains after the async migration.
 
@@ -485,8 +497,8 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
 - [ ] Lane 1. Regression lane against trunk. Publish a post and view it at trunk and head. Save `pr5-regression-publish.png`. Pass when both publish and render the post.
-- [ ] Lane 2. Set an external endpoint to sleep ten seconds and publish a post. Save `pr5-async-publish.png`. Pass when the publish response returns within three seconds.
-- [ ] Lane 3. Set the ServerChan endpoint to sleep ten seconds and submit a comment. Save `pr5-async-comment.png`. Pass when the comment response returns within three seconds.
+- [ ] Lane 2. Set an external endpoint to sleep ten seconds and publish a post. Save `pr5-async-publish.png`. Pass when the publish response returns within three seconds and the scheduled event completes after `wp cron event run --due-now`.
+- [ ] Lane 3. Set the ServerChan endpoint to sleep ten seconds and submit a comment. Save `pr5-async-comment.png`. Pass when the comment response returns within three seconds and the scheduled event completes after `wp cron event run --due-now`.
 - [ ] Lane 4. Open the admin themes screen with the updates check forced. Save `pr5-updates-screen.png`. Pass when the screen loads within eight seconds.
 - [ ] Lane 5. Open the admin users list with twenty seeded users. Save `pr5-users-list.png`. Pass when the list renders and the query log shows a constant number of queries.
 - [ ] Lane 6. Open two single posts from different authors and inspect author VIP labels. Save `pr5-author-cache.png`. Pass when each label reflects that author's own comment count.
@@ -509,7 +521,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Root clean verdict at the exact head SHA.
 - [ ] Bugbot triage done.
 - [ ] Rebased onto the PR4 branch after the verdict, patch-id unchanged.
-- [ ] Operator lands the PR0 through PR5 stack bottom-up.
+- [ ] Operator lands the PR2 through PR5 stack bottom-up into `main`.
 
 ## Close the program
 
@@ -523,7 +535,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] The plan assumes the existing theme is compatible with PHP 8.2 once PR1, PR3, and PR4 port the selected fixes. Validate this in the PR4 lint lane before merging.
 - [ ] PR3 is blocked until the operator provides a public HTTPS test site or approved tunnel and a real WeChat test account for the callback protocol capture. If the captured callback is unsigned and has no server-side verification path, PR3 stops for a provider decision.
 - [ ] Operator answers recorded on 2026-12-28. Local `main` pushes to origin are allowed. `gh` 2.45.0 is installed at `/home/opencode/.local/bin/gh` and authenticated as `mychangee` with admin permission on `mychangee/Git-alpha-plus`. Email verification tests use `/tmp/wordpress-mail.log` capture, not live SMTP. The public HTTPS candidate `https://www.mychangee.com` returned HTTP 200 with WordPress 8.2.23, an active `Git-alpha` theme, `/wp-login.php` 200, `/wp-json/` 200, and `/weauth` 301 to `/weauth/`; its TLS certificate expires on 2026-12-31. Treat it as a live site and prefer a staging clone or subdomain for PR3 diagnostics.
-- [ ] Operator allowed installing `cloudflared` and using a temporary tunnel, and can provide a WeChat test account later, but deferred the PR3 real scan until the operator schedules it. PR0 through PR2 are not blocked. PR3 stops at its first Build box until the scan is scheduled.
+- [ ] Operator allowed installing `cloudflared` and using a temporary tunnel, and can provide a WeChat test account later, but deferred the PR3 real scan until the operator schedules it. PR0 through PR2 are not blocked. PR3 stops at its first Build box until the scan is scheduled, and a long PR3 deferral also defers PR4 and PR5 because they stack on PR3.
 
 ## Appendix B. Alternatives rejected
 
