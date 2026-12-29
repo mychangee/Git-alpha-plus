@@ -145,13 +145,15 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Build.**
 
-- [ ] Remove `$option = array();` from `git_update_options()` in `admin/theme-options.php` and assert that every configured option receives its `std` value.
-- [ ] Add a helper that reads only known option ids from `$theme_options`, validates each value against its `type`, and preserves array values for `checkboxs`.
+- [ ] Remove `$option = array();` from `git_update_options()` in `admin/theme-options.php` and initialize every non-title option with its configured `std` value or an empty string, preserving array defaults for future `checkboxs` options.
+- [ ] Add a `git_sanitize_theme_option_value($option, $value)` helper that accepts only known option IDs and supports the actual types `text`, `number`, `textarea`, `radio`, `checkbox`, and `password`, while keeping future `checkboxs` array support. `radio` values must be keys in the option's `options` map, `checkbox` stores explicit `1` or `0` so unchecking clears an old value, and `title` entries are skipped.
+- [ ] Preserve intentional HTML and script code in the admin-only `textarea` options such as `git_track`, `git_headcode`, `git_footcode`, and `git_footercode` with `wp_unslash` without a kses filter that strips scripts. Preserve `password` values exactly, and never persist unknown `$_POST` keys.
 - [ ] Add `wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce')` to the update, test, and reset forms.
-- [ ] Verify `current_user_can('manage_options')` and `check_admin_referer('git_theme_options_save', 'git_theme_options_nonce')` before any update, reset, or test action.
-- [ ] Save the sanitized option map with `update_option('git_options_setup', $sanitized)` instead of raw `$_POST`, cast the panel redirect value with `absint()`, then redirect with `wp_safe_redirect()` and `exit`.
-- [ ] Make `git_get_option()` return the stored value, the configured default, then an empty string, without undefined array key notices.
-- [ ] Guard every `$_GET['update']`, `$_GET['reset']`, `$_GET['test']`, and `$_GET['panel']` read and every optional `$option['before']` or `$option['desc']` access in `admin/theme-options.php` so the options page emits no undefined-key notices.
+- [ ] Add the `panel` hidden field to the test and reset forms, or read a safe fallback `0`, so those forms never access an undefined `$_POST['panel']`.
+- [ ] Verify `current_user_can('manage_options')` and `check_admin_referer('git_theme_options_save', 'git_theme_options_nonce')` before reading or writing options for any update, reset, or test action. Only accept `update`, `reset`, and `test` as action values.
+- [ ] For `update`, save only the sanitized known option map with `update_option('git_options_setup', $sanitized)`. For `reset`, delete the option and rebuild defaults. For `test`, call the existing SMTP test without saving or deleting options. Redirect each action with `wp_safe_redirect(admin_url('admin.php?...'))` using an `absint()` panel value and `exit`.
+- [ ] Make `git_get_option()` look up stored value, configured default, then an empty string; apply `stripslashes()` only to strings and return arrays intact without undefined array key notices. Guard corrupted non-array `get_option()` values.
+- [ ] Guard every `$_GET['update']`, `$_GET['reset']`, `$_GET['test']`, and `$_GET['panel']` read and every optional key such as `$option['before']`, `$option['desc']`, `$option['title']`, `$option['name']`, `$option['options']`, and `$option['std']` in `admin/theme-options.php` so the options page emits no undefined-key notices.
 
 **You see.**
 
@@ -162,15 +164,15 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-theme-options.php` and run `wp eval-file tests/test-theme-options.php`. Assert default lookup, unknown key fallback, array checkbox sanitization, and that a forged key is absent after save.
+- [ ] Add `tests/test-theme-options.php` and run `wp --allow-root --path=/var/www/html eval-file /var/www/html/wp-content/themes/Git-alpha/tests/test-theme-options.php`. Assert default lookup, unknown key fallback, array sanitization, radio whitelist rejection, checkbox normalization including clearing a previously checked value, password preservation, and that a forged key is absent after save. Restore or delete the original `git_options_setup` value before the script exits so later live lanes start from a clean baseline.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
 - [ ] Lane 1. Regression lane against trunk. Run an administrator option save at trunk and head. Save `pr1-regression-save.png`. Pass when both show `设置已保存。` and the saved field keeps its value.
-- [ ] Lane 2. Fresh install default values appear without saving. Save `pr1-defaults.png`. Pass when the first text option shows its configured default.
+- [ ] Lane 2. Fresh install default values appear without saving and the home page renders with the defaults. Save `pr1-defaults.png`. Pass when the first text option shows its configured default and the home page returns HTTP 200.
 - [ ] Lane 3. Subscriber submits a direct POST to the options page with a valid-looking form body. Save `pr1-subscriber-denied.png`. Pass when the response is HTTP 403 or a permission error page and the stored option is unchanged.
 - [ ] Lane 4. Administrator submits the form without the nonce field. Save `pr1-nonce-missing.png`. Pass when the response is `-1` or 403 and no option changes.
-- [ ] Lane 5. Administrator saves every option type, text, number, textarea, radio, checkbox, and checkboxs. Save `pr1-types-saved.png`. Pass when every field reloads with the submitted value.
+- [ ] Lane 5. Administrator saves every configured option type, text, number, textarea, radio, checkbox, and password. Save `pr1-types-saved.png`. Pass when every field reloads with the submitted value and password values are preserved.
 - [ ] Lane 6. Administrator submits an unknown `injected_key` field alongside valid fields. Save `pr1-unknown-key.png`. Pass when the saved option array lacks `injected_key`.
 - [ ] Lane 7. Administrator clicks reset. Save `pr1-reset.png`. Pass when values return to defaults and the reset notice appears.
 - [ ] Lane 8. Administrator clicks SMTP test with a nonce. Save `pr1-smtp-test.png`. Pass when the page redirects with `test=true` and produces no fatal error.
@@ -179,10 +181,10 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Option page response time and SQL query count for each save request.
-- [ ] Probe. Run the option save request ten times at trunk and head, interleaved, and read the query count from the debug log or Query Monitor.
-- [ ] Baseline. Record trunk p95 response time and query count first.
-- [ ] Rule. Fail when head p95 is greater than 1.2 times trunk p95 or head query count exceeds trunk by more than two queries.
+- [ ] Metric. Option page p95 response time, home page p95 response time, and SQL query count for each save request.
+- [ ] Probe. Run the option save request ten times and the home page twenty times at trunk and head, interleaved, and read the query count from the debug log or Query Monitor.
+- [ ] Baseline. Record trunk p95 response times and query count first.
+- [ ] Rule. Fail when head option page or home page p95 is greater than 1.2 times trunk p95, or head query count exceeds trunk by more than two queries.
 
 **Review gate.** The operator reviews before merge.
 
