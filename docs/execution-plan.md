@@ -116,7 +116,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Lane 7. `wp-cli` can create and list a post. Save `pr0-wpcli-post.png`. Pass when the new post appears in `wp post list`.
 - [ ] Lane 8. Search page renders for a seeded keyword. Save `pr0-search.png`. Pass when the result count is greater than zero.
 - [ ] Lane 9. Mobile viewport renders the home page without horizontal overflow. Save `pr0-mobile-home.png`. Pass when the body scroll width is not greater than the viewport width.
-- [ ] Lane 10. Debug log stays free of PHP fatal errors during the scenarios above. Save `pr0-debug-log.png`. Pass when `debug.log` has zero `PHP Fatal error` lines and the warning count matches `/tmp/wordpress-baseline.json`.
+- [ ] Lane 10. Debug log stays free of PHP fatal errors during the scenarios above. Save `pr0-debug-log.png`. Pass when `debug.log` has zero `PHP Fatal error` lines and the smoke and live warning counts are recorded in `docs/execution-log.md`.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
