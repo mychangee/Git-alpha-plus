@@ -7,6 +7,7 @@
 	 die;
  }
 
+global $default_options, $theme_options, $current_options;
 $default_options = array();
 $theme_options = array();
 require('options-config.php');
@@ -15,25 +16,107 @@ $current_options = get_option('git_options_setup', array());
 function git_update_options() {
 	global $default_options, $theme_options, $current_options;
 	$default_options = array();
-	$current_options = get_option('git_options_setup', array());
+	$stored = get_option('git_options_setup', array());
+	$current_options = is_array($stored) ? $stored : array();
 	foreach ($theme_options as $panel) {
+		if (!is_array($panel)) {
+			continue;
+		}
 		foreach ($panel as $option) {
-			$option = array();
-			$id = $option['id'] ?? null;
-			$type = $option['type'] ?? null;
-			if ( !$id ) continue;
-			$default_options[$id] = $option['std'] ?? null;
-			if ( isset($current_options[$id]) ) continue;
-			$current_options[$id] = $option['std'] ?? '';
+			if (!is_array($option)) {
+				continue;
+			}
+			$type = isset($option['type']) ? $option['type'] : '';
+			if ('title' === $type || empty($option['id'])) {
+				continue;
+			}
+			$id = $option['id'];
+			$default = array_key_exists('std', $option) ? $option['std'] : '';
+			$default_options[$id] = $default;
+			if (!array_key_exists($id, $current_options)) {
+				$current_options[$id] = $default;
+			}
 		}
 	}
 }
 git_update_options();
 
+function git_sanitize_theme_option_value($option, $value) {
+	$type = isset($option['type']) ? $option['type'] : '';
+	$std = isset($option['std']) ? $option['std'] : '';
+
+	switch ($type) {
+		case 'text':
+		case 'number':
+			return is_scalar($value) ? sanitize_text_field(wp_unslash((string) $value)) : '';
+		case 'textarea':
+			return is_scalar($value) ? wp_unslash((string) $value) : '';
+		case 'password':
+			return is_scalar($value) ? wp_unslash((string) $value) : '';
+		case 'radio':
+			$choices = isset($option['options']) && is_array($option['options']) ? $option['options'] : array();
+			$value = is_scalar($value) ? (string) $value : '';
+			if (array_key_exists($value, $choices)) {
+				return $value;
+			}
+			return is_scalar($std) ? (string) $std : '';
+		case 'checkbox':
+			return empty($value) ? '0' : '1';
+		case 'checkboxs':
+			$choices = isset($option['options']) && is_array($option['options']) ? $option['options'] : array();
+			$values = is_array($value) ? $value : array();
+			$allowed = array();
+			foreach ($values as $item) {
+				if (is_scalar($item) && array_key_exists((string) $item, $choices)) {
+					$allowed[] = (string) $item;
+				}
+			}
+			return array_values(array_unique($allowed));
+		default:
+			return is_scalar($value) ? sanitize_text_field(wp_unslash((string) $value)) : '';
+	}
+}
+
+function git_sanitize_theme_options_request($input) {
+	global $theme_options;
+	$sanitized = array();
+	foreach ($theme_options as $panel) {
+		if (!is_array($panel)) {
+			continue;
+		}
+		foreach ($panel as $option) {
+			if (!is_array($option) || empty($option['id'])) {
+				continue;
+			}
+			$type = isset($option['type']) ? $option['type'] : '';
+			if ('title' === $type) {
+				continue;
+			}
+			$id = $option['id'];
+			$raw = array_key_exists($id, $input) ? $input[$id] : null;
+			if ('checkbox' === $type && null === $raw) {
+				$raw = '0';
+			}
+			$sanitized[$id] = git_sanitize_theme_option_value($option, $raw);
+		}
+	}
+	return $sanitized;
+}
+
 //获取设置选项
 function git_get_option($id, $returnDefault = false) {
 	global $default_options, $current_options;
-	return stripslashes( $returnDefault ? $default_options[$id] : $current_options[$id] );
+	$source = $returnDefault ? $default_options : $current_options;
+	$value = '';
+	if (is_array($source) && array_key_exists($id, $source)) {
+		$value = $source[$id];
+	} elseif (!$returnDefault && is_array($default_options) && array_key_exists($id, $default_options)) {
+		$value = $default_options[$id];
+	}
+	if (is_string($value)) {
+		return stripslashes($value);
+	}
+	return $value;
 }
 
 //设置页面模板
@@ -47,15 +130,15 @@ function git_theme_options_page() {
 	<p>您的网站分类列表：<?php echo Bing_category(); ?></p>
 	</div>
 <?php
-	if ($_GET['update']) echo '<div class="updated"><p><strong>设置已保存。</strong></p></div>';
-	if ($_GET['reset']) echo '<div class="updated"><p><strong>设置已重置。</strong></p></div>';
-	if ($_GET['test']) echo '<div class="updated"><p><strong>如果您的邮箱收到测试邮件，则证明您的SMTP设置是没问题的。</strong></p></div>';
+	if (isset($_GET['update'])) echo '<div class="updated"><p><strong>设置已保存。</strong></p></div>';
+	if (isset($_GET['reset'])) echo '<div class="updated"><p><strong>设置已重置。</strong></p></div>';
+	if (isset($_GET['test'])) echo '<div class="updated"><p><strong>如果您的邮箱收到测试邮件，则证明您的SMTP设置是没问题的。</strong></p></div>';
 ?>
 
 	<div class="wp-filter">
 		<ul class="filter-links">
 <?php
-$activePanelIdx = $_GET['panel'] ?? 0;
+$activePanelIdx = isset($_GET['panel']) ? absint($_GET['panel']) : 0;
 foreach ( array_keys($theme_options) as $i => $name ) {
 	echo '<li><a href="#panel_' . $i . '" data-panel="' . $i . '" ' . ( $i == $activePanelIdx ? 'class="current"' : '' ) . '>' . $name . '</a></li>';
 }
@@ -66,27 +149,36 @@ foreach ( array_keys($theme_options) as $i => $name ) {
 </div>
 
 <form method="post">
+<?php wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce'); ?>
 <?php
 $index = 0;
 foreach ( $theme_options as $panel ) {
 	echo '<div class="panel" id="panel_' . $index . '" ' . ( $index == $activePanelIdx ? ' style="display:block"' : '' ) . '><table class="form-table">';
 	foreach ( $panel as $option ) {
-		$type = $option['type'];
+		if (!is_array($option)) {
+			continue;
+		}
+		$type = isset($option['type']) ? $option['type'] : '';
 		if ( $type == 'title' ) {
+			$title = isset($option['title']) ? $option['title'] : '';
+			$desc = isset($option['desc']) ? $option['desc'] : '';
 ?>
 <tr class="title">
 	<th colspan="2">
-		<h3><?php echo $option['title']; ?></h3>
-		<?php if ( isset( $option['desc'] ) ) echo '<p>' . $option['desc'] . '</p>'; ?>
+		<h3><?php echo $title; ?></h3>
+		<?php if ( $desc ) echo '<p>' . $desc . '</p>'; ?>
 	</th>
 </tr>
 <?php
 			continue;
 		}
-		$id = $option['id'];
+		$id = isset($option['id']) ? $option['id'] : '';
+		$name = isset($option['name']) ? $option['name'] : $id;
+		$desc = isset($option['desc']) ? $option['desc'] : '';
+		$before = isset($option['before']) ? $option['before'] : '';
 ?>
 <tr id="row-<?php echo $id; ?>">
-	<th><label for="<?php echo $id; ?>"><?php echo $option['name']; ?></label></th>
+	<th><label for="<?php echo $id; ?>"><?php echo $name; ?></label></th>
 	<td>
 <?php
 switch ( $type ) {
@@ -95,66 +187,68 @@ switch ( $type ) {
 		<label>
 		<input name="<?php echo $id; ?>" class="regular-text" id="<?php echo $id; ?>" type="text" value="<?php echo esc_attr(git_get_option( $id )) ?>" />
 		</label>
-		<p class="description"><?php echo $option['desc']; ?></p>
+		<p class="description"><?php echo $desc; ?></p>
 <?php
 	break;
 	case 'number':
 ?>
 		<label>
-		<span class="description"><?php echo $option['before']; ?></span>
+		<span class="description"><?php echo $before; ?></span>
 		<input name="<?php echo $id; ?>" class="small-text" id="<?php echo $id; ?>" type="number" value="<?php echo esc_attr(git_get_option( $id )) ?>" />
-		<span class="description"><?php echo $option['desc']; ?></span>
+		<span class="description"><?php echo $desc; ?></span>
 		</label>
 <?php
 	break;
 	case 'textarea':
 ?>
-		<p><label for="<?php echo $id; ?>"><?php echo $option['desc']; ?></label></p>
+		<p><label for="<?php echo $id; ?>"><?php echo $desc; ?></label></p>
 		<p><textarea name="<?php echo $id; ?>" id="<?php echo $id; ?>" rows="10" cols="50" class="large-text code"><?php echo esc_textarea(git_get_option( $id )) ?></textarea></p>
 <?php
 	break;
 	case 'radio':
+		$choices = isset($option['options']) && is_array($option['options']) ? $option['options'] : array();
 ?>
 		<fieldset>
-		<?php foreach ($option['options'] as $val => $name) : ?>
+		<?php foreach ($choices as $val => $label) : ?>
 		<label>
-			<input type="radio" name="<?php echo $id; ?>" id="<?php echo $id . '_' . $val; ?>" value="<?php echo $val; ?>" <?php checked( git_get_option( $id ), $val); ?>>
-			<?php echo $name; ?>
+			<input type="radio" name="<?php echo $id; ?>" id="<?php echo esc_attr($id . '_' . $val); ?>" value="<?php echo esc_attr($val); ?>" <?php checked( git_get_option( $id ), $val); ?>>
+			<?php echo $label; ?>
 		</label>
 		<?php endforeach; ?>
 		</fieldset>
-		<p class="description"><?php echo $option['desc']; ?></p>
+		<p class="description"><?php echo $desc; ?></p>
 <?php
 	break;
 	case 'checkbox':
 ?>
 		<label>
 			<input type='checkbox' name="<?php echo $id; ?>" id="<?php echo $id; ?>" value="1" <?php echo checked(git_get_option($id)); ?> />
-			<span><?php echo $option['desc']; ?></span>
+			<span><?php echo $desc; ?></span>
 		</label>
 <?php
 	break;
 	case 'checkboxs':
+		$choices = isset($option['options']) && is_array($option['options']) ? $option['options'] : array();
 ?>
 		<fieldset>
 		<?php $checkboxValues = git_get_option( $id );
 		if ( !is_array($checkboxValues) ) $checkboxValues = array();
-		foreach ( $option['options'] as $id => $name ) : ?>
+		foreach ( $choices as $val => $label ) : ?>
 		<label>
-			<input type="checkbox" name="<?php echo $id; ?>[]" id="<?php echo $id; ?>[]" value="<?php echo $id; ?>" <?php checked( in_array($id, $checkboxValues), true); ?>>
-			<?php echo $name; ?>
+			<input type="checkbox" name="<?php echo $id; ?>[]" id="<?php echo $id; ?>[]" value="<?php echo esc_attr($val); ?>" <?php checked( in_array($val, $checkboxValues), true); ?>>
+			<?php echo $label; ?>
 		</label>
 		<?php endforeach; ?>
 		</fieldset>
-		<p class="description"><?php echo $option['desc']; ?></p>
+		<p class="description"><?php echo $desc; ?></p>
 <?php
 	break;
 	default:
 ?>
 		<label>
-		<input name="<?php echo $id; ?>" class="regular-text" id="<?php echo $id; ?>" type="<?php echo $type; ?>" value="<?php echo esc_attr(git_get_option( $id )) ?>" />
+		<input name="<?php echo $id; ?>" class="regular-text" id="<?php echo $id; ?>" type="<?php echo esc_attr($type); ?>" value="<?php echo esc_attr(git_get_option( $id )) ?>" />
 		</label>
-		<p class="description"><?php echo $option['desc']; ?></p>
+		<p class="description"><?php echo $desc; ?></p>
 <?php
 	break;
 }
@@ -194,19 +288,23 @@ switch ( $type ) {
 	<p class="submit">
 		<input name="submit" type="submit" class="button button-primary" value="保存更改"/>
 		<input type="hidden" name="action" value="update" />
-		<input type="hidden" name="panel" value="<?php echo $activePanelIdx; ?>" id="active_panel_name" />
+		<input type="hidden" name="panel" value="<?php echo esc_attr($activePanelIdx); ?>" id="active_panel_name" />
 	</p>
 </form>
 <form method="post">
+	<?php wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce'); ?>
 	<p class="submit">
 		<input name="test" type="submit" class="button button-secondary" value="SMTP测试" onclick="return confirm('点击后网站将向邮箱【<?php echo get_bloginfo( 'admin_email' );?>】发送测试邮件，如果网站卡死或者邮箱未收到测试邮件就是SMTP邮箱未设置好，未卡死并邮箱【<?php echo get_bloginfo( 'admin_email' );?>】收到邮件证明SMTP功能完好');"/>
 		<input type="hidden" name="action" value="test" />
+		<input type="hidden" name="panel" value="<?php echo esc_attr($activePanelIdx); ?>" />
 	</p>
 </form>
 <form method="post">
+	<?php wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce'); ?>
 	<p class="submit">
 		<input name="reset" type="submit" class="button button-secondary" value="重置选项" onclick="return confirm('你确定要重置主题选项吗？');"/>
 		<input type="hidden" name="action" value="reset" />
+		<input type="hidden" name="panel" value="<?php echo esc_attr($activePanelIdx); ?>" />
 	</p>
 </form>
 </div>
@@ -313,25 +411,49 @@ add_action('admin_footer', 'git_theme_activated_tip');
 function git_add_theme_options_page() {
 	global $theme_options;
 	if ( isset($_POST['action']) && isset($_GET['page']) && $_GET['page'] == 'git-theme-options' ) {
-		$action = $_POST['action'];
-		switch ( $action ) {
-			case 'update':
-				$_POST['uid'] = uniqid();
-				update_option('git_options_setup', $_POST);
-				git_update_options();
-				header('Location: admin.php?page=git-theme-options&update=true&panel=' . $_POST['panel']);
-				break;
-			case 'reset':
-				delete_option('git_options_setup');
-				git_update_options();
-				header('Location: admin.php?page=git-theme-options&reset=true&panel=' . $_POST['panel']);
-				break;
-			case 'test':
-				wp_mail( get_bloginfo( 'admin_email' ) ,'[TEST]SMTP测试邮件','SMTP测试内容，当您收到这封邮件的时候，证明您的网站SMTP配置已成功！');
-				header('Location: admin.php?page=git-theme-options&test=true&panel=' . $_POST['panel']);
-				break;
+		if (!current_user_can('manage_options')) {
+			wp_die(esc_html__('Sorry, you are not allowed to access this page.'), '', array('response' => 403));
 		}
-		exit;
+		check_admin_referer('git_theme_options_save', 'git_theme_options_nonce');
+
+		$action = sanitize_key(wp_unslash($_POST['action']));
+		if (!in_array($action, array('update', 'reset', 'test'), true)) {
+			return;
+		}
+		$panel = isset($_POST['panel']) ? absint($_POST['panel']) : 0;
+
+		if ('update' === $action) {
+			$sanitized = git_sanitize_theme_options_request($_POST);
+			update_option('git_options_setup', $sanitized);
+			git_update_options();
+			wp_safe_redirect(add_query_arg(array(
+				'page' => 'git-theme-options',
+				'update' => 'true',
+				'panel' => $panel,
+			), admin_url('admin.php')));
+			exit;
+		}
+
+		if ('reset' === $action) {
+			delete_option('git_options_setup');
+			git_update_options();
+			wp_safe_redirect(add_query_arg(array(
+				'page' => 'git-theme-options',
+				'reset' => 'true',
+				'panel' => $panel,
+			), admin_url('admin.php')));
+			exit;
+		}
+
+		if ('test' === $action) {
+			wp_mail(get_bloginfo('admin_email'), '[TEST]SMTP测试邮件', 'SMTP测试内容，当您收到这封邮件的时候，证明您的网站SMTP配置已成功！');
+			wp_safe_redirect(add_query_arg(array(
+				'page' => 'git-theme-options',
+				'test' => 'true',
+				'panel' => $panel,
+			), admin_url('admin.php')));
+			exit;
+		}
 	}
 	add_menu_page( 'Git 主题选项', '主题选项', 'manage_options', 'git-theme-options', 'git_theme_options_page','dashicons-universal-access-alt' );
 }
