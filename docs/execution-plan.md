@@ -145,7 +145,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Build.**
 
-- [ ] Remove `$option = array();` from `git_update_options()` in `admin/theme-options.php` and initialize every non-title option with its configured `std` value or an empty string, preserving array defaults for future `checkboxs` options.
+- [ ] Remove `$option = array();` from `git_update_options()` in `admin/theme-options.php` and initialize every non-title option with its configured `std` value or an empty string, preserving array defaults for future `checkboxs` options. Declare `$default_options`, `$theme_options`, and `$current_options` as global at file load so WP-CLI `eval-file` tests and normal web requests share the same option data.
 - [ ] Add a `git_sanitize_theme_option_value($option, $value)` helper that accepts only known option IDs and supports the actual types `text`, `number`, `textarea`, `radio`, `checkbox`, and `password`, while keeping future `checkboxs` array support. `radio` values must be keys in the option's `options` map, `checkbox` stores explicit `1` or `0` so unchecking clears an old value, and `title` entries are skipped.
 - [ ] Preserve intentional HTML and script code in the admin-only `textarea` options such as `git_track`, `git_headcode`, `git_footcode`, and `git_footercode` with `wp_unslash` without a kses filter that strips scripts. Preserve `password` values exactly, and never persist unknown `$_POST` keys.
 - [ ] Add `wp_nonce_field('git_theme_options_save', 'git_theme_options_nonce')` to the update, test, and reset forms.

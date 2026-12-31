@@ -39,3 +39,37 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
 - Lane 8: search results page rendered for `alpha`, `/tmp/swarm-pr0/worker-8/pr0-search.png`.
 - Lane 9: mobile viewport scroll width equals viewport width (`375`), `/tmp/swarm-pr0/worker-9/pr0-mobile-home.png`.
 - Lane 10: zero PHP fatal errors and warning counts recorded, `/tmp/swarm-pr0/worker-10/pr0-debug-log.png`.
+
+## PR1 verification
+
+- Date: 2026-12-30
+- Branch: `pr1-theme-options`
+- Files changed: `admin/theme-options.php`, `tests/test-theme-options.php`, `docs/execution-plan.md`
+- PHP lint: passed for all theme PHP files
+- Unit: `tests/test-theme-options.php` passed with `test-theme-options: ok`
+- Live lanes: all 10 passed
+  - Lane 1 head admin save: `pr1-regression-save.png`; trunk admin save: `pr1-regression-save-trunk.png`
+  - Lane 2 fresh defaults and home HTTP 200: `pr1-defaults.png`
+  - Lane 3 subscriber POST returned HTTP 403: `pr1-subscriber-denied.png`
+  - Lane 4 admin POST without nonce returned HTTP 403: `pr1-nonce-missing.png`
+  - Lane 5 text, number, textarea, radio, checkbox, password values persisted: `pr1-types-saved.png`
+  - Lane 6 unknown `injected_key` absent from saved option: `pr1-unknown-key.png`
+  - Lane 7 reset deleted option and showed reset notice: `pr1-reset.png`
+  - Lane 8 SMTP test redirected with `test=true`: `pr1-smtp-test.png`
+  - Lane 9 search filter matched one option row: `pr1-search-filter.png`
+  - Lane 10 `debug.log` had zero `Undefined array key` lines and zero fatal errors: `pr1-debug-log.png`
+- Performance interleaved runs (two runs each, trunk first then head):
+  - Trunk option page p95 average: `67.32 ms`
+  - Head option page p95 average: `63.62 ms`
+  - Trunk home page p95 average: `58.47 ms`
+  - Head home page p95 average: `47.41 ms`
+  - Trunk save request p95 average: `45.01 ms`
+  - Head save request p95 average: `38.48 ms`
+  - Trunk save query median: `34`
+  - Head save query median: `33`
+  - All PR1 performance rules passed.
+- Live artifacts: `/tmp/swarm-pr1/worker-1` through `worker-10`
+- Review artifacts:
+  - `/tmp/pr1-review/pr1-defaults.png`
+  - `/tmp/pr1-review/pr1-subscriber-denied.png`
+  - `/tmp/pr1-review/pr1-review.mp4` (34.84 seconds)
