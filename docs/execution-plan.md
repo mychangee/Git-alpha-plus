@@ -38,7 +38,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
   - [ ] PR5 branches from PR4 branch after PR4 reaches code-ready.
 - [ ] Hold the file boundaries. PR0 touches only `tests/docker-compose.yml`, `tests/setup-wp.sh`, `tests/seed.php`, `tests/smoke.sh`, `tests/mu-plugins/**`, `.github/workflows/**`, and `docs/execution-log.md`.
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
-- [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/seed-payments.php`, and `tests/test-payments.php`.
+- [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
 - [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
 - [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, and `tests/test-hardening.php`.
 - [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
@@ -210,60 +210,64 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Edit `assets/js/pay.js`.
 - [ ] Edit `include/shortcode.php`.
 - [ ] Edit `pages/chongzhi.php`.
+- [ ] Edit `tests/setup-wp.sh`.
 - [ ] Create `tests/seed-payments.php`.
 - [ ] Create `tests/test-payments.php`.
 
 **Build.**
 
-- [ ] Add a `git_pay_orders` database table with unique `order_id`, order type, post id, user id, amount, status, access token hash, and timestamps. Create and migrate it in a versioned `after_setup_theme` upgrade routine guarded by `git_pay_orders_db_version`, and show an admin notice if creation fails.
-- [ ] Add a legacy compatibility path for existing `pay_log` purchases so previously purchased anonymous content still unlocks after the new order table is introduced.
-- [ ] Add `tests/seed-payments.php` to create a paid post with server-side price metadata, a password-protected shortcode page with per-post password metadata, a user with points, a previous `pay_log` record, a local Payjs callback stub, and the Payjs test options.
-- [ ] Make `payjs_view` calculate the payment amount from server-side paid post metadata instead of trusting `$_POST['money']`, and reject a price that does not match the stored value.
-- [ ] Create a `git_pay_orders` row when `payjs_view` starts payment, with a unique order id, post id, expected server-side amount, and pending status.
-- [ ] Replace the `checkpayjs` transient lookup with a `git_pay_orders` lookup that verifies the order id belongs to the post and has paid status before revealing content.
-- [ ] Replace `addcode` with a server endpoint that marks a verified paid order and returns a server-generated access token. Require a nonce and reject unknown order ids.
-- [ ] Make `getcontent` return paid content only when the current request presents a valid token hash for that order and post, when a legacy `pay_log` record matches, or when the current user has an accepted points record.
-- [ ] Make `check_code` compare submitted codes with active server-side token hashes and rate-limit failed attempts by IP and post id.
-- [ ] Make `pay_buy` use `get_current_user_id()`, read the required points from server-side post metadata, require a nonce, reject non-positive prices, and perform the deduction inside a transaction or single conditional insert.
-- [ ] Define the per-post password metadata field for `pass_view` and add a one-time migration or explicit fallback for posts that still rely on the global `git_mp_code`.
-- [ ] Make `pass_view` verify the per-post password stored in post metadata and require login or a nonce when appropriate.
-- [ ] Change `modules/push.php` to exit immediately when `return_code` is not 1, look up `out_trade_no` in `git_pay_orders`, verify order type, amount, and post or user binding, and mark the order paid in one conditional update so duplicate callbacks do nothing.
-- [ ] Change `pay_chongzhi` to require login and a nonce, validate a positive amount from the current user session, ignore client-supplied user ids, and create a `git_pay_orders` recharge row before calling Payjs.
-- [ ] Update `assets/js/pay.js` and `pages/chongzhi.php` to receive nonces through `wp_localize_script` and use the revised endpoints.
+- [ ] Add a `git_pay_orders` database table with a unique high-entropy `order_id`, order type (`paid_content` or `recharge`), nullable post id, nullable user id, amount in integer cents, status (`pending`, `paid`, `failed`), access token hash, and timestamps. Create and migrate it in a versioned `after_setup_theme` upgrade routine guarded by `git_pay_orders_db_version`, add indexes for post id, user id, order type, and status, and show an admin notice if creation fails.
+- [ ] Add server-side price metadata for the paid shortcodes. Persist `[pax money="..."]` as an integer cent price in a fixed post meta key and `[pay point="..."]` as a positive integer points price in a fixed post meta key on post save, with a backfill for legacy posts when the shortcode is rendered. Never read a price or point cost from `$_POST`.
+- [ ] Replace `git_order_id()` with a high-entropy order id generator and add helpers for order creation, order lookup by order id, order status transition, and one-time access token issuance and verification.
+- [ ] Add a legacy compatibility path for existing `pay_log` purchases. `check_code` validates a legacy code against the stored `pay_log` value and returns a one-time access token, and `getcontent` requires that token instead of merely accepting a post id.
+- [ ] Make `payjs_view` require a nonce, validate the post id exists and has a server-side paid-content price, reject missing or non-positive prices, and create a `pending` `git_pay_orders` row with `order_type=paid_content`, the post id, the server price in cents, and a high-entropy order id.
+- [ ] Replace the `checkpayjs` transient lookup with a `git_pay_orders` lookup that verifies the order id belongs to the requested post, has `order_type=paid_content`, and has `paid` status. Require a nonce and rate-limit failed attempts.
+- [ ] Replace `addcode` with a server endpoint that accepts a paid `order_id` and a nonce, verifies the order is paid and belongs to the post, and returns a server-generated one-time access token. It must not write client-provided codes to `pay_log` and must reject pending, unknown, or mismatched orders.
+- [ ] Make `getcontent` return paid content only when the request presents a valid one-time token bound to that order and post. Do not allow post-id-only access. For a logged-in points purchase, either let `pay_buy` return the content directly or require the current user and an accepted points record whose `description` equals the post id. Remove the `nopriv` exposure where a logged-in purchase endpoint is expected.
+- [ ] Make `check_code` validate legacy `pay_log` codes, rate-limit failed attempts by IP and post id, and return a one-time token on success rather than a bare `1`. Update `assets/js/pay.js` to pass the returned token to `getcontent` and stop storing client-chosen email codes as payment truth.
+- [ ] Make `pay_buy` require a logged-in current user and a nonce, read the server-side points price from post meta, reject non-positive or missing prices, return existing purchased content without charging again when a matching accepted purchase already exists for that user and post, and perform the new deduction in a transaction with row locking or an equivalent atomic conditional insert. Never use `$_POST['userid']` or `$_POST['point']`.
+- [ ] Define the per-post password metadata field for `pass_view`, store a hashed password, allow setting it from a `[secret pass="..."]` shortcode attribute or explicit post meta, and provide an explicit fallback for legacy posts using the global `git_mp_code`. Update `include/shortcode.php` to send a nonce with `pass_view`, use `hash_equals()` or `wp_check_password()` for comparison, and rate-limit failures.
+- [ ] Change `modules/push.php` to guard `$data`, exit immediately when `return_code` is not 1, look up `out_trade_no` in `git_pay_orders`, verify order type, amount in cents, status, and post or user binding, and only credit points or mark a paid-content order successful when the conditional `pending -> paid` update affects exactly one row. Duplicate callbacks return success without inserting points or sending mail again.
+- [ ] Change `pay_chongzhi` to require login and a nonce, validate a positive numeric amount within explicit minimum and maximum bounds from the current user session, ignore client-supplied user ids, create a `git_pay_orders` recharge row before calling Payjs, and keep amount units consistent between the order row and Payjs callback.
+- [ ] Update `payrest` to confirm recharge completion from `git_pay_orders` paid status or the points ledger consistently with the new callback flow.
+- [ ] Update `assets/js/pay.js`, `include/shortcode.php`, and `pages/chongzhi.php` to receive nonces through `wp_localize_script` or a dedicated localized script handle, pass order ids and one-time tokens through the revised endpoints, and remove client-side email-code payment truth.
+- [ ] Update `tests/seed-payments.php` to create a `[pay point="10"]` logged-in paid post with server price metadata, a `[pax money="5"]` anonymous paid post with server price metadata, a `[secret pass="postpass"]` password-protected post with hashed per-post password metadata, a user with points, a legacy `pay_log` purchase record, Payjs test options, and a local signed Payjs callback stub. Update `tests/setup-wp.sh` to run `tests/seed-payments.php` after the base seed so PR2 live lanes start with complete fixtures.
 
 **You see.**
 
-- [ ] An anonymous request to `getcontent` returns 403 or 0 and never returns paid content without a valid order token, points record, or legacy `pay_log` match.
-- [ ] An anonymous request to `addcode` returns 403 and writes no post meta.
-- [ ] `payjs_view` ignores a lower client-supplied `money` value and creates an order with the server-side price.
-- [ ] A duplicate Payjs callback returns an error line and creates no second points row.
-- [ ] A user with sufficient points can buy content once and a second concurrent request cannot make the balance negative.
-- [ ] A previously purchased post with a legacy `pay_log` token still unlocks for its original buyer.
+- [ ] An anonymous request to `getcontent` returns 403 or 0 and never returns paid content without a valid order-bound token.
+- [ ] An anonymous request to `addcode` returns 403 or rejects an unpaid order and writes no post meta.
+- [ ] `payjs_view` ignores a lower client-supplied `money` value and creates a pending order with the server-side price.
+- [ ] An unpaid or mismatched order is rejected by `checkpayjs` and token issuance.
+- [ ] A duplicate Payjs callback returns a success response and creates no second points row or second order transition.
+- [ ] A user with sufficient points can buy content once; a second sequential or concurrent request does not deduct again and cannot make the balance negative.
+- [ ] A previously purchased post with a legacy `pay_log` code receives a one-time token from `check_code` and unlocks through `getcontent`.
 - [ ] The `git_pay_orders` table exists after the first request following deployment without manual SQL execution.
+- [ ] A wrong per-post password fails and the correct per-post password or legacy global code reveals only that post.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-payments.php` and run `wp eval-file tests/test-payments.php`. Assert anonymous denial, nonce denial, one-time token consumption, server-side price enforcement, amount mismatch rejection, pending order rejection in `checkpayjs`, legacy `pay_log` compatibility, duplicate order idempotency, and sequential overdraw rejection.
+- [ ] Add `tests/test-payments.php` and run `wp --allow-root --path=/var/www/html eval-file /var/www/html/wp-content/themes/Git-alpha/tests/test-payments.php`. Assert table creation, server-side price enforcement, anonymous denial, nonce denial, pending-order rejection, one-time token consumption, legacy `pay_log` token issuance, exact post-bound points lookup, duplicate purchase no-op, duplicate order idempotency, merchant callback amount mismatch rejection, and point balance not going negative. Clean up test orders and points or use dedicated test fixtures so PR2 live lanes keep their seeded state.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
-- [ ] Lane 1. Regression lane against trunk. Run the existing paid shortcode page purchase flow at trunk and head with a seeded user. Save `pr2-regression-paid-post.png`. Pass when both show the paid content after purchase.
+- [ ] Lane 1. Regression lane against trunk. Run the existing paid shortcode page purchase flow with the PR2 payment fixtures while serving trunk theme code and head theme code. Save `pr2-regression-paid-post.png`. Pass when both show the paid content after purchase.
 - [ ] Lane 2. Anonymous calls `getcontent` for a paid post. Save `pr2-anon-getcontent.png`. Pass when the response is empty and HTTP status is 403 or the body is `0`.
 - [ ] Lane 3. Anonymous calls `addcode` for a paid post. Save `pr2-anon-addcode.png`. Pass when the response is HTTP 403 and `pay_log` is unchanged.
 - [ ] Lane 4. Logged-in user with insufficient points clicks buy. Save `pr2-insufficient-points.png`. Pass when the notice says points are insufficient and the balance is unchanged.
 - [ ] Lane 5. Logged-in user purchases a post with enough points. Save `pr2-purchase-success.png`. Pass when the content displays and the balance decreases by the server-side price.
-- [ ] Lane 6. Logged-in user sends a forged `userid`, `point`, and `money` in the AJAX body. Save `pr2-forged-purchase.png`. Pass when the current user is charged at the server-side price and the forged values are ignored.
-- [ ] Lane 7. Two concurrent buy requests from the same user. Save `pr2-concurrent-buy.png`. Pass when only one deduction succeeds and the balance is not negative.
-- [ ] Lane 8. Payjs callback with `return_code` equal to 0. Save `pr2-push-failed.png`. Pass when no points are added and the log records the rejected callback.
-- [ ] Lane 9. Same successful Payjs callback is sent twice. Save `pr2-push-duplicate.png`. Pass when exactly one points row exists and the second callback exits without a write.
-- [ ] Lane 10. Password-protected shortcode page requires its own password. Save `pr2-pass-view.png`. Pass when a wrong password fails and the correct per-post password reveals only that post.
+- [ ] Lane 6. Logged-in user sends a forged `userid`, `point`, `money`, and order token in the AJAX body. Save `pr2-forged-purchase.png`. Pass when the current user is charged at the server-side price and the forged values are ignored.
+- [ ] Lane 7. Two concurrent buy requests from the same user, followed by a sequential repeat. Save `pr2-concurrent-buy.png`. Pass when only one deduction succeeds, the repeat returns content without charging, and the balance is not negative.
+- [ ] Lane 8. Payjs callback with `return_code` equal to 0 and a callback with a mismatched amount. Save `pr2-push-failed.png`. Pass when no points are added, order status stays pending, and the rejected callback is logged.
+- [ ] Lane 9. Same successful Payjs callback is sent twice. Save `pr2-push-duplicate.png`. Pass when exactly one points row exists, the order has one paid transition, and the second callback exits without a write.
+- [ ] Lane 10. Password-protected shortcode page requires its own password and accepts the legacy fallback only as explicitly configured. Save `pr2-pass-view.png`. Pass when a wrong password fails and the correct per-post password reveals only that post.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Checkout AJAX p95 response time and SQL writes per callback.
-- [ ] Probe. Run twenty sequential and ten concurrent callback requests at trunk and head, interleaved, and count rows inserted into the points table.
+- [ ] Metric. Checkout AJAX p95 response time and SQL writes per callback across the orders and points tables.
+- [ ] Probe. Run twenty sequential and ten concurrent callback requests at trunk and head, interleaved, and count rows inserted into `git_pay_orders` and the points table.
 - [ ] Baseline. Record trunk p95 response time and writes per successful callback first.
-- [ ] Rule. Fail when head p95 is greater than 1.5 times trunk p95 or duplicate callbacks create more than one row.
+- [ ] Rule. Fail when head p95 is greater than 1.5 times trunk p95 or duplicate callbacks create more than one order transition or more than one points row.
 
 **Review gate.** The operator reviews before merge.
 
