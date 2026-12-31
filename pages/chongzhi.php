@@ -28,49 +28,61 @@ echo str_replace('</ul></div>', '', preg_replace('/<div[^>]*><ul[^>]*>/', '', wp
 <?php
 
 if(is_user_logged_in()) {
-
-echo '<div class="pull-center">
-	<input class="ui-input" type="number" placeholder="1元='.git_get_option('git_chongzhi_dh').'金币" id="money" required="required">&nbsp;&nbsp;元<br>';
-if( git_get_option('git_payjs_alipay') ){
-	echo '<p><input type="checkbox" id="alipay" name="alipay" value="alipay">
+    $pay_nonce = wp_create_nonce('git_pay_nonce');
+    echo '<div class="pull-center">
+	<input class="ui-input" type="number" placeholder="1元=' . esc_attr(git_get_option('git_chongzhi_dh')) . '金币" id="money" required="required">&nbsp;&nbsp;元<br>';
+    if (git_get_option('git_payjs_alipay')) {
+        echo '<p><input type="checkbox" id="alipay" name="alipay" value="alipay">
 <label for="alipay" class="ui-checkbox"></label><label style="display:inline-block" for="alipay">&nbsp;&nbsp;&nbsp;使用支付宝支付</label></p>';
-}
-echo '<input type="submit" class="ui-button ui-button-success" value="点击充值" onclick="payqr_gen();">
+    }
+    echo '<input type="submit" class="ui-button ui-button-success" value="点击充值" onclick="payqr_gen();">
 <div id="payqr"></div>
 	</div>';
-
-echo '
+    echo '
 <script src="https://cdn.bootcss.com/qrious/4.0.2/qrious.min.js"></script>
 <script src="https://cdn.bootcss.com/sweetalert/2.0.0/sweetalert.min.js"></script>
 <script type="text/javascript">
 "use strict";
+var gitPayNonce = ' . wp_json_encode($pay_nonce) . ';
 function payqr_gen() {
-    for (var e = document.getElementById("money").value, n = document.getElementsByName("alipay"), t = 0; t < n.length; t++) if (n[t].checked) var o = n[t].value;
-    ajax.post("'.admin_url('admin-ajax.php').'", "action=pay_chongzhi&jine=" + e + "&way=" + o, function(e) {
-        function n() {
-            ajax.post("'.admin_url('admin-ajax.php').'", "action=payrest&check_trade_no=" + o[3], function(e) {
-                1 == e && (clearTimeout(a), swal(o[1] + "支付已到账！", "感谢大佬支付，详情查看邮箱", "success").then(function(e) {
-                    window.location = document.referrer;
-                }));
+    var amountInput = document.getElementById("money").value;
+    var alipayBox = document.getElementById("alipay");
+    var way = (alipayBox && alipayBox.checked) ? "alipay" : "";
+    ajax.post(' . wp_json_encode(admin_url('admin-ajax.php')) . ', "action=pay_chongzhi&jine=" + encodeURIComponent(amountInput) + "&way=" + encodeURIComponent(way) + "&nonce=" + encodeURIComponent(gitPayNonce), function(response) {
+        var r = null;
+        try { r = JSON.parse(response); } catch (err) { r = null; }
+        if (!r || !r.success || !r.data) {
+            swal("充值失败", (r && r.data && r.data.message) ? r.data.message : "请求失败", "error");
+            return;
+        }
+        var d = r.data;
+        document.getElementById("payqr").innerHTML = "<div class=\"pull-center\"><p class=\"pull-center\">请使用&nbsp;<font color=\"#ff0000\"><strong>" + d.way_label + "</strong></font>&nbsp;扫描二维码</p><p class=\"pull-center\">你当前正在充值的金额为&nbsp;<font style=\"font-weight:bold;\" color=\"#cc0000\">" + d.amount + "</font> 元</p><p class=\"pull-center\"><img id=\"qrious\"></p></div>";
+        new QRious({element: document.getElementById("qrious"), size: 300, value: d.qr});
+        var timer = null, count = 0, max = 30;
+        function poll() {
+            ajax.post(' . wp_json_encode(admin_url('admin-ajax.php')) . ', "action=payrest&check_trade_no=" + encodeURIComponent(d.order_id) + "&nonce=" + encodeURIComponent(gitPayNonce), function(pollResponse) {
+                var p = null;
+                try { p = JSON.parse(pollResponse); } catch (err) { p = null; }
+                if (p && p.success && p.data && p.data.paid) {
+                    clearTimeout(timer);
+                    swal(d.way_label + "支付已到账！", "感谢大佬支付，详情查看邮箱", "success").then(function() {
+                        window.location = document.referrer;
+                    });
+                }
             });
         }
-        function t() {
-            ++c < i && (a = setTimeout(t, 5e3), n());
+        function tick() {
+            count++;
+            if (count < max) {
+                timer = setTimeout(tick, 5000);
+                poll();
+            }
         }
-        var o = e.split("|");
-        document.getElementById("payqr").innerHTML = "<div class=\"pull-center\"><p class=\"pull-center\">请使用&nbsp;<font color=\"#ff0000\"><strong>"+o[1]+"</strong></font>&nbsp;扫描二维码</p><p class=\"pull-center\">你当前正在充值的金额为&nbsp;<font style=\"font-weight:bold;\" color=\"#cc0000\">"+o[0]+"</font> 元</p><p class=\"pull-center\"><img id=\"qrious\"></p></div>";
-        var a, c = (new QRious({
-            element: document.getElementById("qrious"),
-            size: 300,
-            value: o[2]
-        }), 0), i = 30;
-        a = setTimeout(t, 5e3);
+        timer = setTimeout(tick, 5000);
     });
 }
 </script>
 ';
-
-
 }else{
 	echo '<div class="alert alert-error" role="alert">本页面需要您登录才可以操作，请先 <a target="_blank" href="'.esc_url( wp_login_url( get_permalink() ) ).'">点击登录</a>  或者<a href="'.esc_url( wp_registration_url() ).'">立即注册</a></div>';
 }

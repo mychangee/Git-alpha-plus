@@ -451,15 +451,521 @@ function bigfa_like() {
     die;
 }
 
-//密码可见ajax
-function pass_view(){
-	if (isset($_POST['pass']) && isset($_POST['id']) && $_POST['pass'] == git_get_option('git_mp_code') && $_POST['action'] == 'pass_view') {
-		$pass_content = get_post_meta($_POST['id'], 'pass_content', true);
-			exit($pass_content);
-		}else{
-			exit(0);
-	}
+if (!defined('GIT_PAY_ORDER_TTL')) {
+    define('GIT_PAY_ORDER_TTL', 1800);
+}
+if (!defined('GIT_PAY_TOKEN_TTL')) {
+    define('GIT_PAY_TOKEN_TTL', 600);
+}
 
+function git_pay_orders_table() {
+    global $wpdb;
+    return $wpdb->prefix . 'git_pay_orders';
+}
+
+function git_pay_now() {
+    return gmdate('Y-m-d H:i:s');
+}
+
+function git_pay_orders_table_exists() {
+    global $wpdb;
+    $table = git_pay_orders_table();
+    return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
+}
+
+function git_pay_orders_install() {
+    if (get_option('git_pay_orders_db_version') === '1' && git_pay_orders_table_exists()) {
+        return;
+    }
+    global $wpdb;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    $table = git_pay_orders_table();
+    $charset_collate = $wpdb->get_charset_collate();
+    $sql = "CREATE TABLE {$table} (
+        id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+        order_id varchar(64) NOT NULL,
+        order_type varchar(20) NOT NULL,
+        post_id bigint(20) unsigned NULL,
+        user_id bigint(20) unsigned NULL,
+        amount int(11) NOT NULL DEFAULT 0,
+        status varchar(20) NOT NULL DEFAULT 'pending',
+        access_token_hash varchar(64) NULL,
+        token_expires_at datetime NULL,
+        legacy_code_hash varchar(64) NULL,
+        expires_at datetime NULL,
+        created_at datetime NOT NULL,
+        updated_at datetime NOT NULL,
+        PRIMARY KEY  (id),
+        UNIQUE KEY order_id (order_id),
+        UNIQUE KEY legacy_lookup (post_id, legacy_code_hash),
+        KEY post_status (post_id, status),
+        KEY user_status (user_id, status),
+        KEY order_type_status (order_type, status)
+    ) {$charset_collate};";
+    dbDelta($sql);
+    if (git_pay_orders_table_exists()) {
+        update_option('git_pay_orders_db_version', '1');
+        delete_transient('git_pay_orders_db_error');
+    } else {
+        set_transient('git_pay_orders_db_error', 'git_pay_orders table creation failed', HOUR_IN_SECONDS);
+    }
+}
+add_action('after_setup_theme', 'git_pay_orders_install');
+
+function git_pay_orders_admin_notice() {
+    $error = get_transient('git_pay_orders_db_error');
+    if ($error) {
+        echo '<div class="notice notice-error"><p>' . esc_html($error) . '</p></div>';
+    }
+    if (!empty($_GET['post']) && ($warning = get_transient('git_pay_config_warning_' . absint($_GET['post'])))) {
+        echo '<div class="notice notice-warning"><p>' . esc_html($warning) . '</p></div>';
+    }
+}
+add_action('admin_notices', 'git_pay_orders_admin_notice');
+
+function git_pay_orders_cleanup() {
+    global $wpdb;
+    if (!git_pay_orders_table_exists()) {
+        return 0;
+    }
+    $table = git_pay_orders_table();
+    $now = git_pay_now();
+    $updated = $wpdb->query($wpdb->prepare(
+        "UPDATE {$table} SET status = 'failed', updated_at = %s WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at < %s",
+        $now,
+        $now
+    ));
+    $count = $updated === false ? 0 : (int) $updated;
+    update_option('git_pay_orders_last_cleanup', array(
+        'count' => $count,
+        'time' => $now,
+    ), false);
+    if ($count > 0) {
+        error_log('Payjs order cleanup marked ' . $count . ' stale pending orders as failed');
+    }
+    return $count;
+}
+add_action('git_pay_orders_cleanup_hook', 'git_pay_orders_cleanup');
+
+function git_pay_orders_schedule_cleanup() {
+    if (!wp_next_scheduled('git_pay_orders_cleanup_hook')) {
+        wp_schedule_event(time() + 300, 'hourly', 'git_pay_orders_cleanup_hook');
+    }
+}
+add_action('after_setup_theme', 'git_pay_orders_schedule_cleanup', 20);
+
+function git_order_id() {
+    $table_exists = git_pay_orders_table_exists();
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $order_id = 'G' . bin2hex(random_bytes(12));
+        if (!$table_exists || !git_pay_order_get($order_id)) {
+            return $order_id;
+        }
+    }
+    return 'G' . bin2hex(random_bytes(12));
+}
+
+function git_pay_order_get($order_id) {
+    global $wpdb;
+    if (!git_pay_orders_table_exists() || !is_string($order_id) || $order_id === '') {
+        return null;
+    }
+    $table = git_pay_orders_table();
+    return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE order_id = %s LIMIT 1", $order_id), ARRAY_A);
+}
+
+function git_pay_order_create($data) {
+    global $wpdb;
+    if (!git_pay_orders_table_exists()) {
+        return false;
+    }
+    $now = git_pay_now();
+    $row = array_merge(array(
+        'order_id' => git_order_id(),
+        'order_type' => 'paid_content',
+        'post_id' => null,
+        'user_id' => null,
+        'amount' => 0,
+        'status' => 'pending',
+        'access_token_hash' => null,
+        'token_expires_at' => null,
+        'legacy_code_hash' => null,
+        'expires_at' => gmdate('Y-m-d H:i:s', time() + GIT_PAY_ORDER_TTL),
+        'created_at' => $now,
+        'updated_at' => $now,
+    ), $data);
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $result = $wpdb->insert(git_pay_orders_table(), $row);
+        if ($result) {
+            return $row['order_id'];
+        }
+        if (stripos((string) $wpdb->last_error, 'order_id') === false) {
+            break;
+        }
+        $row['order_id'] = git_order_id();
+    }
+    return false;
+}
+
+function git_pay_order_update($order_id, $data) {
+    global $wpdb;
+    if (!git_pay_orders_table_exists()) {
+        return false;
+    }
+    $data['updated_at'] = git_pay_now();
+    return $wpdb->update(git_pay_orders_table(), $data, array('order_id' => $order_id));
+}
+
+function git_pay_order_set_token($order_id) {
+    $token = bin2hex(random_bytes(16));
+    $updated = git_pay_order_update($order_id, array(
+        'access_token_hash' => hash('sha256', $token),
+        'token_expires_at' => gmdate('Y-m-d H:i:s', time() + GIT_PAY_TOKEN_TTL),
+    ));
+    return $updated === false ? false : $token;
+}
+
+function git_pay_order_issue_token($order_id, $post_id) {
+    $order = git_pay_order_get($order_id);
+    if (!$order || $order['status'] !== 'paid') {
+        return false;
+    }
+    if (!in_array($order['order_type'], array('paid_content', 'legacy'), true)) {
+        return false;
+    }
+    if ((int) $order['post_id'] !== (int) $post_id) {
+        return false;
+    }
+    return git_pay_order_set_token($order_id);
+}
+
+function git_pay_order_validate_token($order_id, $post_id, $token) {
+    global $wpdb;
+    $order = git_pay_order_get($order_id);
+    if (!$order || $order['status'] !== 'paid') {
+        return false;
+    }
+    if (!in_array($order['order_type'], array('paid_content', 'legacy'), true) || (int) $order['post_id'] !== (int) $post_id) {
+        return false;
+    }
+    if (empty($order['access_token_hash']) || empty($order['token_expires_at']) || strtotime($order['token_expires_at']) < time()) {
+        return false;
+    }
+    if (!is_string($token) || !hash_equals($order['access_token_hash'], hash('sha256', $token))) {
+        return false;
+    }
+    $wpdb->update(git_pay_orders_table(), array(
+        'access_token_hash' => null,
+        'token_expires_at' => null,
+        'updated_at' => git_pay_now(),
+    ), array('order_id' => $order_id));
+    return true;
+}
+
+function git_legacy_order_for_code($post_id, $code) {
+    global $wpdb;
+    if (!git_pay_orders_table_exists()) {
+        return false;
+    }
+    $table = git_pay_orders_table();
+    $code_hash = hash_hmac('sha256', $code, wp_salt('auth'));
+    $order = $wpdb->get_row($wpdb->prepare(
+        "SELECT * FROM {$table} WHERE post_id = %d AND order_type = 'legacy' AND legacy_code_hash = %s LIMIT 1",
+        $post_id,
+        $code_hash
+    ), ARRAY_A);
+    if ($order) {
+        return $order;
+    }
+    $order_id = git_order_id();
+    $created = git_pay_order_create(array(
+        'order_id' => $order_id,
+        'order_type' => 'legacy',
+        'post_id' => $post_id,
+        'amount' => 0,
+        'status' => 'paid',
+        'legacy_code_hash' => $code_hash,
+        'expires_at' => null,
+    ));
+    if (!$created) {
+        $order = $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE post_id = %d AND order_type = 'legacy' AND legacy_code_hash = %s LIMIT 1",
+            $post_id,
+            $code_hash
+        ), ARRAY_A);
+        return $order ? $order : false;
+    }
+    return git_pay_order_get($created);
+}
+
+function git_pay_rate_bucket($action, $post_id = 0, $extra = '') {
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field($_SERVER['REMOTE_ADDR']) : '';
+    return 'git_pay_rl_' . md5($action . '|' . (int) $post_id . '|' . $ip . '|' . (string) $extra);
+}
+
+function git_pay_rate_is_limited($action, $post_id = 0, $extra = '', $limit = 10) {
+    $bucket = git_pay_rate_bucket($action, $post_id, $extra);
+    return (int) get_transient($bucket) >= $limit;
+}
+
+function git_pay_rate_guard($action, $post_id = 0, $extra = '', $limit = 10) {
+    if (git_pay_rate_is_limited($action, $post_id, $extra, $limit)) {
+        wp_send_json_error(array('code' => 'rate_limited', 'message' => '尝试次数过多，请稍后再试。'), 429);
+    }
+}
+
+function git_pay_rate_hit($action, $post_id = 0, $extra = '') {
+    $bucket = git_pay_rate_bucket($action, $post_id, $extra);
+    set_transient($bucket, (int) get_transient($bucket) + 1, 300);
+}
+
+function git_pay_rate_fail($action, $post_id = 0, $extra = '') {
+    git_pay_rate_hit($action, $post_id, $extra);
+}
+
+function git_pay_rate_reset($action, $post_id = 0, $extra = '') {
+    delete_transient(git_pay_rate_bucket($action, $post_id, $extra));
+}
+
+function git_pay_way_is_valid($way) {
+    if (!is_string($way)) {
+        return false;
+    }
+    return in_array($way, array('', '0', '1', 'wechat', 'alipay'), true);
+}
+
+function git_pay_verify_nonce($action = 'git_pay_nonce') {
+    $nonce = isset($_REQUEST['nonce']) ? sanitize_text_field(wp_unslash($_REQUEST['nonce'])) : '';
+    if (!wp_verify_nonce($nonce, $action)) {
+        wp_send_json_error(array('code' => 'invalid_nonce', 'message' => '请求校验失败。'), 403);
+    }
+}
+
+function git_count_shortcode_blocks($content, $tag) {
+    return preg_match_all('/\[' . preg_quote($tag, '/') . '(?:\s|\])/i', (string) $content);
+}
+
+function git_get_shortcode_attr($content, $tag, $attr) {
+    if (preg_match_all('/\[' . preg_quote($tag, '/') . '\b([^\]]*)\]/i', (string) $content, $matches)) {
+        foreach ($matches[1] as $atts) {
+            $parsed = shortcode_parse_atts($atts);
+            if (is_array($parsed) && array_key_exists($attr, $parsed)) {
+                return $parsed[$attr];
+            }
+        }
+    }
+    return null;
+}
+
+function git_sync_paid_post_meta($post_id) {
+    $post = get_post($post_id);
+    if (!$post) {
+        return false;
+    }
+    $content = $post->post_content;
+    $counts = array(
+        'pax' => git_count_shortcode_blocks($content, 'pax'),
+        'pay' => git_count_shortcode_blocks($content, 'pay'),
+        'secret' => git_count_shortcode_blocks($content, 'secret'),
+    );
+    $warnings = array();
+    foreach ($counts as $tag => $count) {
+        if ($count > 1) {
+            $warnings[] = '每篇文章只支持一个 [' . $tag . '] 短代码块。';
+        }
+    }
+    if ($warnings) {
+        set_transient('git_pay_config_warning_' . $post_id, implode(' ', $warnings), HOUR_IN_SECONDS);
+    } else {
+        delete_transient('git_pay_config_warning_' . $post_id);
+    }
+    if ($counts['pax'] === 1) {
+        $money = git_get_shortcode_attr($content, 'pax', 'money');
+        if (is_numeric($money) && (float) $money > 0) {
+            update_post_meta($post_id, '_git_pax_price', (int) round((float) $money * 100));
+        } else {
+            delete_post_meta($post_id, '_git_pax_price');
+        }
+    } else {
+        delete_post_meta($post_id, '_git_pax_price');
+    }
+    if ($counts['pay'] === 1) {
+        $point = git_get_shortcode_attr($content, 'pay', 'point');
+        if (is_numeric($point) && (int) $point > 0) {
+            update_post_meta($post_id, '_git_pay_points', (int) $point);
+        } else {
+            delete_post_meta($post_id, '_git_pay_points');
+        }
+    } else {
+        delete_post_meta($post_id, '_git_pay_points');
+    }
+    if ($counts['secret'] === 1) {
+        $password = git_get_shortcode_attr($content, 'secret', 'pass');
+        if (is_string($password) && $password !== '') {
+            update_post_meta($post_id, '_git_pass_password_hash', wp_hash_password($password));
+        }
+    }
+    return $counts;
+}
+add_action('save_post', function ($post_id, $post) {
+    if (!$post || !in_array($post->post_type, array('post', 'page'), true)) {
+        return;
+    }
+    if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
+        return;
+    }
+    git_sync_paid_post_meta($post_id);
+}, 20, 2);
+
+function git_get_paid_price_cents($post_id) {
+    $price = get_post_meta($post_id, '_git_pax_price', true);
+    if ($price === '' || $price === null) {
+        git_sync_paid_post_meta($post_id);
+        $price = get_post_meta($post_id, '_git_pax_price', true);
+    }
+    return ($price === '' || $price === null) ? 0 : (int) $price;
+}
+
+function git_get_paid_points_price($post_id) {
+    $price = get_post_meta($post_id, '_git_pay_points', true);
+    if ($price === '' || $price === null) {
+        git_sync_paid_post_meta($post_id);
+        $price = get_post_meta($post_id, '_git_pay_points', true);
+    }
+    return ($price === '' || $price === null) ? 0 : (int) $price;
+}
+
+function git_get_paid_shortcode_count($post_id) {
+    $post = get_post($post_id);
+    if (!$post) {
+        return array('pax' => 0, 'pay' => 0, 'secret' => 0);
+    }
+    $content = $post->post_content;
+    return array(
+        'pax' => git_count_shortcode_blocks($content, 'pax'),
+        'pay' => git_count_shortcode_blocks($content, 'pay'),
+        'secret' => git_count_shortcode_blocks($content, 'secret'),
+    );
+}
+
+function git_get_paid_content_count($post_id) {
+    global $wpdb;
+    $count = 0;
+    if (git_pay_orders_table_exists()) {
+        $table = git_pay_orders_table();
+        $count += (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table} WHERE post_id = %d AND order_type = 'paid_content' AND status = 'paid'",
+            $post_id
+        ));
+    }
+    $pay_log = get_post_meta($post_id, 'pay_log', true);
+    if (is_string($pay_log) && $pay_log !== '') {
+        $legacy = array_filter(array_map('trim', explode(',', $pay_log)), 'strlen');
+        $count += count(array_unique($legacy));
+    }
+    return $count;
+}
+
+function git_get_post_password_hash($post_id) {
+    return get_post_meta($post_id, '_git_pass_password_hash', true);
+}
+
+function git_verify_post_password($post_id, $password) {
+    $counts = git_get_paid_shortcode_count($post_id);
+    if ($counts['secret'] > 1) {
+        return false;
+    }
+    $hash = git_get_post_password_hash($post_id);
+    if (is_string($hash) && $hash !== '') {
+        return wp_check_password($password, $hash);
+    }
+    $legacy = git_get_option('git_mp_code');
+    return is_string($legacy) && $legacy !== '' && hash_equals($legacy, $password);
+}
+
+function git_pass_cookie_name($post_id) {
+    return 'git_pass_' . substr(hash_hmac('sha256', (string) $post_id, wp_salt('auth')), 0, 16);
+}
+
+function git_base64url_encode($value) {
+    return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+}
+
+function git_base64url_decode($value) {
+    $value = strtr($value, '-_', '+/');
+    return base64_decode($value, true);
+}
+
+function git_make_pass_cookie_value($post_id, $expiry = null) {
+    $expiry = $expiry ? (int) $expiry : time() + 7 * DAY_IN_SECONDS;
+    $payload = (int) $post_id . '|' . $expiry;
+    $signature = hash_hmac('sha256', $payload, wp_salt('auth'));
+    return git_base64url_encode($payload . '|' . $signature);
+}
+
+function git_verify_pass_cookie($post_id) {
+    $name = git_pass_cookie_name($post_id);
+    if (empty($_COOKIE[$name])) {
+        return false;
+    }
+    $decoded = git_base64url_decode($_COOKIE[$name]);
+    if ($decoded === false) {
+        return false;
+    }
+    $parts = explode('|', $decoded);
+    if (count($parts) !== 3) {
+        return false;
+    }
+    list($cookie_post, $expiry, $signature) = $parts;
+    if ((int) $cookie_post !== (int) $post_id || (int) $expiry < time()) {
+        return false;
+    }
+    $expected = hash_hmac('sha256', (int) $cookie_post . '|' . (int) $expiry, wp_salt('auth'));
+    return hash_equals($expected, $signature);
+}
+
+function git_set_pass_cookie($post_id) {
+    $name = git_pass_cookie_name($post_id);
+    $expiry = time() + 7 * DAY_IN_SECONDS;
+    $value = git_make_pass_cookie_value($post_id, $expiry);
+    setcookie($name, $value, array(
+        'expires' => $expiry,
+        'path' => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ));
+}
+
+function git_user_has_paid_post($user_id, $post_id) {
+    global $wpdb;
+    if (!$user_id || !$post_id) {
+        return false;
+    }
+    $table = Points_Database::points_get_table('users');
+    return (bool) $wpdb->get_var($wpdb->prepare(
+        "SELECT point_id FROM {$table} WHERE user_id = %d AND description = %s AND status = 'accepted' LIMIT 1",
+        $user_id,
+        (string) $post_id
+    ));
+}
+
+//密码可见ajax
+function pass_view() {
+    git_pay_verify_nonce('git_pass_view');
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $password = isset($_POST['pass']) ? (string) wp_unslash($_POST['pass']) : '';
+    if (!$post_id || $password === '') {
+        wp_send_json_error(array('code' => 'invalid_input', 'message' => '请输入密码。'), 400);
+    }
+    git_pay_rate_guard('pass_view', $post_id);
+    if (!git_verify_post_password($post_id, $password)) {
+        git_pay_rate_fail('pass_view', $post_id);
+        wp_send_json_error(array('code' => 'wrong_password', 'message' => '密码错误。'), 403);
+    }
+    git_set_pass_cookie($post_id);
+    $pass_content = get_post_meta($post_id, 'pass_content', true);
+    wp_send_json_success(array('content' => $pass_content));
 }
 add_action( 'wp_ajax_pass_view', 'pass_view' );
 add_action( 'wp_ajax_nopriv_pass_view', 'pass_view' );
@@ -495,133 +1001,388 @@ function weauth_oauth_login(){
 add_action( 'wp_ajax_weauth_oauth_login', 'weauth_oauth_login' );
 add_action( 'wp_ajax_nopriv_weauth_oauth_login', 'weauth_oauth_login' );
 
-//付费可见
-function pay_buy(){
-    if (isset($_POST['point']) && isset($_POST['userid']) &&isset($_POST['id']) && $_POST['action'] == 'pay_buy') {
-            $all = Points::get_user_total_points($_POST['userid'], 'accepted');
-            if( $all < $_POST['point']){
-                exit;
-            }else{
-                Points::set_points( -$_POST['point'],$_POST['userid'],
-                array(
-                    'description' => $_POST['id'],
-                    'status'      => 'accepted'
-                )
-        );//扣除金币
-        $pay_content = get_post_meta($_POST['id'], 'pay_content', true);
-        exit($pay_content);
-            }
+function git_pay_purchase_post_with_points($user_id, $post_id) {
+    $user_id = absint($user_id);
+    $post_id = absint($post_id);
+    if (!$user_id) {
+        return array('ok' => false, 'status' => 403, 'code' => 'login_required', 'message' => '请先登录。');
     }
+    if (!$post_id || get_post_type($post_id) !== 'post') {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_post', 'message' => '文章不存在。');
+    }
+    $counts = git_get_paid_shortcode_count($post_id);
+    if ($counts['pay'] !== 1) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_config', 'message' => '付费短代码配置异常。');
+    }
+    $price = git_get_paid_points_price($post_id);
+    if ($price <= 0) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_price', 'message' => '价格配置异常。');
+    }
+
+    global $wpdb;
+    $wpdb->query('START TRANSACTION');
+    $wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->users} WHERE ID = %d FOR UPDATE", $user_id));
+    $already = git_user_has_paid_post($user_id, $post_id);
+    $balance = (int) Points::get_user_total_points($user_id, POINTS_STATUS_ACCEPTED);
+    if (!$already) {
+        if ($balance < $price) {
+            $wpdb->query('ROLLBACK');
+            return array(
+                'ok' => false,
+                'status' => 402,
+                'code' => 'insufficient_points',
+                'message' => '金币不足，请先充值。',
+                'balance' => $balance,
+                'price' => $price,
+            );
+        }
+        $inserted = Points::set_points(-$price, $user_id, array(
+            'description' => (string) $post_id,
+            'status' => POINTS_STATUS_ACCEPTED,
+        ));
+        if (!$inserted) {
+            $wpdb->query('ROLLBACK');
+            return array('ok' => false, 'status' => 500, 'code' => 'deduct_failed', 'message' => '扣费失败，请稍后重试。');
+        }
+        $balance -= $price;
+    }
+    $wpdb->query('COMMIT');
+    $content = get_post_meta($post_id, 'pay_content', true);
+    return array(
+        'ok' => true,
+        'status' => 200,
+        'content' => $content,
+        'price' => $price,
+        'balance' => $balance,
+        'already_purchased' => $already,
+    );
+}
+
+//付费可见
+function pay_buy() {
+    git_pay_verify_nonce();
+    if (!is_user_logged_in()) {
+        wp_send_json_error(array('code' => 'login_required', 'message' => '请先登录。'), 403);
+    }
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $result = git_pay_purchase_post_with_points(get_current_user_id(), $post_id);
+    if (empty($result['ok'])) {
+        $payload = array('code' => $result['code'], 'message' => $result['message']);
+        if (isset($result['balance'])) {
+            $payload['balance'] = $result['balance'];
+            $payload['price'] = $result['price'];
+        }
+        wp_send_json_error($payload, $result['status']);
+    }
+    wp_send_json_success(array(
+        'content' => $result['content'],
+        'price' => $result['price'],
+        'balance' => $result['balance'],
+    ));
 }
 add_action( 'wp_ajax_pay_buy', 'pay_buy' );
-add_action( 'wp_ajax_nopriv_pay_buy', 'pay_buy' );
 
 /*免登陆购买开始*/
 
 //获取加密内容
-function getcontent(){
-        $id = $_POST["id"];
-    $action = $_POST["action"];
-    if ( isset($id) && $_POST['action'] == 'getcontent') {
-            $pay_content = get_post_meta($id, 'git_pay_content', true);
-            exit($pay_content);
+function getcontent() {
+    git_pay_verify_nonce();
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $order_id = isset($_POST['order_id']) ? sanitize_text_field(wp_unslash($_POST['order_id'])) : '';
+    $token = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+    if (!$post_id || !$order_id || !$token) {
+        wp_send_json_error(array('code' => 'invalid_request', 'message' => '请求参数不完整。'), 403);
     }
+    if (!git_pay_order_validate_token($order_id, $post_id, $token)) {
+        wp_send_json_error(array('code' => 'invalid_token', 'message' => '访问凭证无效或已过期。'), 403);
+    }
+    $pay_content = get_post_meta($post_id, 'git_pay_content', true);
+    wp_send_json_success(array('content' => $pay_content));
 }
 add_action( 'wp_ajax_getcontent', 'getcontent' );
-add_action( 'wp_ajax_nopriv_getcontent', 'getcontent' );
 
 ///提取码检测
 function check_code() {
-	$id = $_POST['id'];
-	$code = $_POST['code'];
-	if(empty($code))exit('0');
-	if (isset($id) && $_POST['action'] == 'check_code') {
-		$pay_log = get_post_meta($id, 'pay_log', true);
-		//购买记录数据
-		$pay_arr = explode(",", $pay_log);
-		if(in_array($code,$pay_arr)) {
-			exit('1');
-		} else {
-			exit('0');
-		}
-	}
+    git_pay_verify_nonce();
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $code = isset($_POST['code']) ? trim((string) wp_unslash($_POST['code'])) : '';
+    if (!$post_id || $code === '') {
+        wp_send_json_error(array('code' => 'invalid_input', 'message' => '提取码不能为空。'), 400);
+    }
+    git_pay_rate_guard('check_code', $post_id);
+    $pay_log = (string) get_post_meta($post_id, 'pay_log', true);
+    $codes = array_filter(array_map('trim', explode(',', $pay_log)), 'strlen');
+    $matched = false;
+    foreach ($codes as $stored) {
+        if (hash_equals($stored, $code)) {
+            $matched = true;
+            break;
+        }
+    }
+    if (!$matched) {
+        git_pay_rate_fail('check_code', $post_id);
+        wp_send_json_error(array('code' => 'invalid_code', 'message' => '提取码不存在。'), 403);
+    }
+    $order = git_legacy_order_for_code($post_id, $code);
+    if (!$order) {
+        wp_send_json_error(array('code' => 'order_failed', 'message' => '无法创建订单。'), 500);
+    }
+    $token = git_pay_order_set_token($order['order_id']);
+    if (!$token) {
+        wp_send_json_error(array('code' => 'token_failed', 'message' => '无法签发凭证。'), 500);
+    }
+    wp_send_json_success(array(
+        'order_id' => $order['order_id'],
+        'token' => $token,
+        'post_id' => $post_id,
+    ));
 }
 add_action( 'wp_ajax_check_code', 'check_code' );
 add_action( 'wp_ajax_nopriv_check_code', 'check_code' );
 
-//在线充值
-function payjs_view(){
-        $id = $_POST['id'];
-        $money = $_POST['money'];
-        $way = $_POST['way'];
-    if (isset($id) && isset($money) && isset($way) && $_POST['action'] == 'payjs_view') {
-    $config = [
-        'mchid' => git_get_option('git_payjs_id'),   // 配置商户号
-        'key'   => git_get_option('git_payjs_secret'),   // 配置通信密钥
-    ];
-    // 初始化
-    $payjs = new Payjs($config);
-    $data = [
-        'body' => '在线付费查看',   // 订单标题
-        'attach' => 'P'.$id,
-        'out_trade_no' => git_order_id(),       // 订单号
-        'total_fee' => intval($money)*100,             // 金额,单位:分
-        'notify_url' => GIT_URL.'/modules/push.php',
-        'hide' => '1'
-    ];
+function git_payjs_instance() {
+    if (!class_exists('Payjs')) {
+        require_once get_template_directory() . '/modules/lib/Payjs.php';
+    }
+    return new Payjs(array(
+        'mchid' => git_get_option('git_payjs_id'),
+        'key' => git_get_option('git_payjs_secret'),
+    ));
+}
 
-    if($way == 1) $data['type'] = 'alipay';
-    $result_money = intval($money);
-    $result_trade_no = $data['out_trade_no'];
-    if(git_is_mobile()){
-        $rst = $payjs->cashier($data);//手机使用
-        $result_img = $rst;
-    }else{
-        $rst = $payjs->native($data);//电脑使用
-        $result_img = $rst['code_url'];
+function git_payjs_call($payjs, $data) {
+    if (git_is_mobile()) {
+        $rst = $payjs->cashier($data);
+        return is_string($rst) && $rst !== '' ? array('qr' => $rst, 'pay_url' => $rst) : false;
     }
-    $result = $result_money.'|'. $result_img.'|'. $result_trade_no;
+    $rst = $payjs->native($data);
+    if (!is_array($rst) || empty($rst['code_url'])) {
+        return false;
     }
-    exit($result);
+    return array('qr' => $rst['code_url'], 'pay_url' => $rst['code_url']);
+}
+
+function git_pay_create_paid_content_order($post_id, $way) {
+    $post_id = absint($post_id);
+    if (!$post_id || get_post_type($post_id) !== 'post') {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_post', 'message' => '文章不存在。');
+    }
+    if (!git_pay_way_is_valid($way)) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_input', 'message' => '请求参数错误。');
+    }
+    $counts = git_get_paid_shortcode_count($post_id);
+    if ($counts['pax'] !== 1) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_config', 'message' => '付费短代码配置异常。');
+    }
+    $price = git_get_paid_price_cents($post_id);
+    if ($price <= 0) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_price', 'message' => '价格配置异常。');
+    }
+    $order_id = git_order_id();
+    $created = git_pay_order_create(array(
+        'order_id' => $order_id,
+        'order_type' => 'paid_content',
+        'post_id' => $post_id,
+        'amount' => $price,
+        'status' => 'pending',
+        'expires_at' => gmdate('Y-m-d H:i:s', time() + GIT_PAY_ORDER_TTL),
+    ));
+    if (!$created) {
+        return array('ok' => false, 'status' => 500, 'code' => 'order_failed', 'message' => '创建订单失败。');
+    }
+    return array(
+        'ok' => true,
+        'order_id' => $order_id,
+        'amount' => $price,
+        'way' => $way,
+        'is_alipay' => ($way === '1' || $way === 'alipay'),
+    );
+}
+
+function git_pay_process_verified_callback($data) {
+    if (!is_array($data)) {
+        error_log('Payjs callback rejected: payload is not an array');
+        return 'failed';
+    }
+    $return_code = isset($data['return_code']) && is_scalar($data['return_code']) ? (int) $data['return_code'] : 0;
+    if ($return_code !== 1) {
+        error_log('Payjs callback rejected: invalid return code');
+        return 'failed';
+    }
+    $order_id = isset($data['out_trade_no']) && is_scalar($data['out_trade_no']) ? sanitize_text_field((string) $data['out_trade_no']) : '';
+    $total_fee = isset($data['total_fee']) && is_numeric($data['total_fee']) ? (int) $data['total_fee'] : -1;
+    $attach = isset($data['attach']) && is_scalar($data['attach']) ? (string) $data['attach'] : '';
+    if ($order_id === '') {
+        error_log('Payjs callback rejected: missing order id');
+        return 'failed';
+    }
+
+    global $wpdb;
+    $table = git_pay_orders_table();
+    $wpdb->query('START TRANSACTION');
+    $order = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE order_id = %s FOR UPDATE", $order_id), ARRAY_A);
+    if (!$order || !in_array($order['order_type'], array('paid_content', 'recharge'), true)) {
+        $wpdb->query('ROLLBACK');
+        error_log('Payjs callback rejected: unknown order ' . $order_id);
+        return 'failed';
+    }
+    if ((int) $order['amount'] !== $total_fee) {
+        $wpdb->query('ROLLBACK');
+        error_log('Payjs callback rejected: amount mismatch for ' . $order_id);
+        return 'failed';
+    }
+    if ($order['order_type'] === 'recharge') {
+        if ($attach === '' || (int) $attach !== (int) $order['user_id']) {
+            $wpdb->query('ROLLBACK');
+            error_log('Payjs callback rejected: user binding mismatch for ' . $order_id);
+            return 'failed';
+        }
+    } elseif ($attach !== 'P' . $order['post_id']) {
+        $wpdb->query('ROLLBACK');
+        error_log('Payjs callback rejected: post binding mismatch for ' . $order_id);
+        return 'failed';
+    }
+    if ($order['status'] === 'paid') {
+        $wpdb->query('ROLLBACK');
+        return 'success';
+    }
+    if (!in_array($order['status'], array('pending', 'failed'), true)) {
+        $wpdb->query('ROLLBACK');
+        error_log('Payjs callback rejected: unsupported status ' . $order['status']);
+        return 'failed';
+    }
+
+    $updated = $wpdb->query($wpdb->prepare(
+        "UPDATE {$table} SET status = 'paid', updated_at = %s WHERE order_id = %s AND status IN ('pending', 'failed')",
+        git_pay_now(),
+        $order_id
+    ));
+    if ($updated !== 1) {
+        $wpdb->query('ROLLBACK');
+        error_log('Payjs callback rejected: order update failed for ' . $order_id);
+        return 'failed';
+    }
+
+    $user = null;
+    $points = 0;
+    if ($order['order_type'] === 'recharge') {
+        $rate = (float) git_get_option('git_chongzhi_dh');
+        $points = ($order['amount'] / 100) * $rate;
+        $inserted = Points::set_points($points, $order['user_id'], array(
+            'description' => $order_id,
+            'status' => POINTS_STATUS_ACCEPTED,
+        ));
+        if (!$inserted) {
+            $wpdb->query('ROLLBACK');
+            error_log('Payjs callback points insert failed for ' . $order_id);
+            return 'failed';
+        }
+        $user = get_user_by('id', $order['user_id']);
+        if (!$user) {
+            $wpdb->query('ROLLBACK');
+            error_log('Payjs callback user missing for ' . $order_id);
+            return 'failed';
+        }
+    }
+    $wpdb->query('COMMIT');
+
+    if (!empty($order['expires_at']) && strtotime($order['expires_at']) < time()) {
+        error_log('Payjs late payment accepted for ' . $order_id);
+    }
+    if ($order['order_type'] === 'recharge' && $user) {
+        $message = '<div style="font:14px/1.6 sans-serif;padding:20px;"><h2>充值到账通知</h2><p>尊敬的' . esc_html($user->display_name) . '，您好！</p><p>您的金币充值已成功到账：' . esc_html($points) . '</p></div>';
+        wp_mail($user->user_email, 'Hi,' . $user->display_name . '，充值成功到账通知！', $message, "Content-Type:text/html;charset=UTF-8\n");
+        wp_mail(get_bloginfo('admin_email'), '【收款成功】网站充值订单已完成', '充值订单:用户ID：' . $order['user_id'] . '/金额' . ($order['amount'] / 100) . '元');
+    }
+    return 'success';
+}
+
+//在线充值
+function payjs_view() {
+    git_pay_verify_nonce();
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $way = isset($_POST['way']) ? sanitize_text_field(wp_unslash($_POST['way'])) : '';
+    $order = git_pay_create_paid_content_order($post_id, $way);
+    if (empty($order['ok'])) {
+        wp_send_json_error(array('code' => $order['code'], 'message' => $order['message']), $order['status']);
+    }
+    $data = array(
+        'body' => '在线付费查看',
+        'attach' => 'P' . $post_id,
+        'out_trade_no' => $order['order_id'],
+        'total_fee' => $order['amount'],
+        'notify_url' => GIT_URL . '/modules/push.php',
+        'hide' => '1',
+    );
+    if ($order['is_alipay']) {
+        $data['type'] = 'alipay';
+    }
+    $payjs = git_payjs_instance();
+    $result = git_payjs_call($payjs, $data);
+    if (!$result) {
+        git_pay_order_update($order['order_id'], array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_failed', 'message' => '支付下单失败。'), 502);
+    }
+    wp_send_json_success(array(
+        'order_id' => $order['order_id'],
+        'amount' => $order['amount'] / 100,
+        'qr' => $result['qr'],
+        'pay_url' => $result['pay_url'],
+        'way' => $order['is_alipay'] ? 'alipay' : 'wechat',
+    ));
 }
 add_action( 'wp_ajax_payjs_view', 'payjs_view' );
 add_action( 'wp_ajax_nopriv_payjs_view', 'payjs_view' );
 
-function checkpayjs(){
-        $id = $_POST['id'];
-        $orderid = $_POST['orderid'];
-        if (isset($id) && isset($orderid) && $_POST['action'] == 'checkpayjs') {
-            $sid = get_transient('P'.$id);
-            if(strpos($sid,'E20') !== false && $orderid == $sid){
-                exit('1');//OK
-            }else{
-                exit('0');//no
-            }
-
-        }
+function checkpayjs() {
+    git_pay_verify_nonce();
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $order_id = isset($_POST['orderid']) ? sanitize_text_field(wp_unslash($_POST['orderid'])) : '';
+    if (!$post_id || !$order_id) {
+        wp_send_json_error(array('code' => 'invalid_input', 'message' => '参数错误。'), 400);
+    }
+    git_pay_rate_guard('checkpayjs', $post_id, $order_id);
+    $order = git_pay_order_get($order_id);
+    if (!$order || $order['order_type'] !== 'paid_content' || (int) $order['post_id'] !== $post_id) {
+        git_pay_rate_fail('checkpayjs', $post_id, $order_id);
+        wp_send_json_error(array('code' => 'invalid_order', 'message' => '订单不存在。'), 403);
+    }
+    if ($order['status'] === 'paid') {
+        wp_send_json_success(array('order_id' => $order_id, 'status' => 'paid'));
+    }
+    if ($order['status'] === 'pending' && !empty($order['expires_at']) && strtotime($order['expires_at']) < time()) {
+        git_pay_rate_fail('checkpayjs', $post_id, $order_id);
+        wp_send_json_error(array('code' => 'expired', 'message' => '订单已过期。'), 410);
+    }
+    git_pay_rate_fail('checkpayjs', $post_id, $order_id);
+    wp_send_json_error(array('code' => 'unpaid', 'message' => '订单尚未支付。'), 402);
 }
 add_action( 'wp_ajax_checkpayjs', 'checkpayjs' );
 add_action( 'wp_ajax_nopriv_checkpayjs', 'checkpayjs' );
 
-
-function addcode(){
-        $id = $_POST['id'];
-        $code = $_POST['code'];
-        if (isset($id) && isset($code) && $_POST['action'] == 'addcode') {
-            $pay_log = get_post_meta($id, 'pay_log', true);//购买记录数据
-            if(empty($pay_log)){
-                add_post_meta($id, 'pay_log', $code, true);
-            }else{
-                update_post_meta($id, 'pay_log', $pay_log.','.$code);
-            }
-            $pay_log = get_post_meta($id, 'pay_log', true);//购买记录数据
-            $pay_arr = explode(",", $pay_log);
-                if(in_array($code,$pay_arr)){
-                    exit('1');//OK
-                }else{
-                    exit('0');//NO
-                }
-        }
+function addcode() {
+    git_pay_verify_nonce();
+    $post_id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+    $order_id = isset($_POST['order_id']) ? sanitize_text_field(wp_unslash($_POST['order_id'])) : '';
+    if (!$post_id || !$order_id) {
+        wp_send_json_error(array('code' => 'invalid_input', 'message' => '参数错误。'), 400);
+    }
+    git_pay_rate_guard('addcode', $post_id, $order_id);
+    $order = git_pay_order_get($order_id);
+    if (!$order || !in_array($order['order_type'], array('paid_content', 'legacy'), true) || (int) $order['post_id'] !== $post_id || $order['status'] !== 'paid') {
+        git_pay_rate_fail('addcode', $post_id, $order_id);
+        wp_send_json_error(array('code' => 'invalid_order', 'message' => '订单无效或未支付。'), 403);
+    }
+    $token = git_pay_order_set_token($order_id);
+    if (!$token) {
+        wp_send_json_error(array('code' => 'token_failed', 'message' => '无法签发凭证。'), 500);
+    }
+    git_pay_rate_hit('addcode', $post_id, $order_id);
+    wp_send_json_success(array(
+        'order_id' => $order_id,
+        'token' => $token,
+        'expires_in' => GIT_PAY_TOKEN_TTL,
+    ));
 }
 add_action( 'wp_ajax_addcode', 'addcode' );
 add_action( 'wp_ajax_nopriv_addcode', 'addcode' );
@@ -629,61 +1390,79 @@ add_action( 'wp_ajax_nopriv_addcode', 'addcode' );
 /*免登陆购买结束*/
 
 //在线充值
-function pay_chongzhi(){
-    if (isset($_POST['jine']) && $_POST['action'] == 'pay_chongzhi') {
-    $config = [
-        'mchid' => git_get_option('git_payjs_id'),   // 配置商户号
-        'key'   => git_get_option('git_payjs_secret'),   // 配置通信密钥
-    ];
-    // 初始化
-    $payjs = new Payjs($config);
-    $data = [
-        'body' => '积分充值',   // 订单标题
-        'attach' => get_current_user_id(),   // 订单备注
-        'out_trade_no' => git_order_id(),       // 订单号
-        'total_fee' => intval($_POST['jine'])*100,             // 金额,单位:分
-        'notify_url' => GIT_URL.'/modules/push.php',
-        'hide' => '1'
-    ];
-
-
-    $result_money = intval($_POST['jine']);
-
-    $result_trade_no = $data['out_trade_no'];
-
-    if( git_get_option('git_payjs_alipay') && $_POST['way'] =='alipay' ){
+function pay_chongzhi() {
+    git_pay_verify_nonce();
+    if (!is_user_logged_in()) {
+        wp_send_json_error(array('code' => 'login_required', 'message' => '请先登录。'), 403);
+    }
+    $jine = isset($_POST['jine']) ? wp_unslash($_POST['jine']) : '';
+    if (!is_numeric($jine)) {
+        wp_send_json_error(array('code' => 'invalid_amount', 'message' => '金额格式错误。'), 400);
+    }
+    $amount = round((float) $jine, 2);
+    if ($amount < 1 || $amount > 10000) {
+        wp_send_json_error(array('code' => 'invalid_amount', 'message' => '充值金额需在 1 到 10000 元之间。'), 400);
+    }
+    $way = isset($_POST['way']) ? sanitize_text_field(wp_unslash($_POST['way'])) : '';
+    if (!git_pay_way_is_valid($way)) {
+        wp_send_json_error(array('code' => 'invalid_way', 'message' => '支付方式错误。'), 400);
+    }
+    $is_alipay = ($way === '1' || $way === 'alipay') && git_get_option('git_payjs_alipay');
+    $amount_cents = (int) round($amount * 100);
+    $order_id = git_order_id();
+    $created = git_pay_order_create(array(
+        'order_id' => $order_id,
+        'order_type' => 'recharge',
+        'user_id' => get_current_user_id(),
+        'amount' => $amount_cents,
+        'status' => 'pending',
+        'expires_at' => gmdate('Y-m-d H:i:s', time() + GIT_PAY_ORDER_TTL),
+    ));
+    if (!$created) {
+        wp_send_json_error(array('code' => 'order_failed', 'message' => '创建订单失败。'), 500);
+    }
+    $data = array(
+        'body' => '积分充值',
+        'attach' => get_current_user_id(),
+        'out_trade_no' => $order_id,
+        'total_fee' => $amount_cents,
+        'notify_url' => GIT_URL . '/modules/push.php',
+        'hide' => '1',
+    );
+    if ($is_alipay) {
         $data['type'] = 'alipay';
-        $result_way = '支付宝';
-    }else{
-        $result_way = '微信';
     }
-
-    if(git_is_mobile()){
-        $rst = $payjs->cashier($data);//手机使用
-        $result_img = $rst;
-    }else{
-        $rst = $payjs->native($data);//电脑使用
-        $result_img = $rst['code_url'];
+    $payjs = git_payjs_instance();
+    $result = git_payjs_call($payjs, $data);
+    if (!$result) {
+        git_pay_order_update($order_id, array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_failed', 'message' => '支付下单失败。'), 502);
     }
-    $result = $result_money.'|'.$result_way.'|'. $result_img.'|'. $result_trade_no;
-    exit($result);
-    }
+    wp_send_json_success(array(
+        'order_id' => $order_id,
+        'amount' => $amount,
+        'way' => $is_alipay ? 'alipay' : 'wechat',
+        'way_label' => $is_alipay ? '支付宝' : '微信',
+        'qr' => $result['qr'],
+        'pay_url' => $result['pay_url'],
+    ));
 }
 add_action( 'wp_ajax_pay_chongzhi', 'pay_chongzhi' );
-add_action( 'wp_ajax_nopriv_pay_chongzhi', 'pay_chongzhi' );
 
 //检查付款情况
-function payrest(){
-    if (isset($_POST['check_trade_no']) && $_POST['action'] == 'payrest') {
-        if (git_check($_POST['check_trade_no'])) {
-            exit('1');
-        } else {
-            exit('0');
-        }
+function payrest() {
+    git_pay_verify_nonce();
+    if (!is_user_logged_in()) {
+        wp_send_json_error(array('code' => 'login_required', 'message' => '请先登录。'), 403);
     }
+    $order_id = isset($_POST['check_trade_no']) ? sanitize_text_field(wp_unslash($_POST['check_trade_no'])) : '';
+    $order = $order_id ? git_pay_order_get($order_id) : null;
+    if (!$order || $order['order_type'] !== 'recharge' || (int) $order['user_id'] !== get_current_user_id()) {
+        wp_send_json_error(array('code' => 'invalid_order', 'message' => '订单不存在。'), 403);
+    }
+    wp_send_json_success(array('paid' => $order['status'] === 'paid'));
 }
 add_action( 'wp_ajax_payrest', 'payrest' );
-add_action( 'wp_ajax_nopriv_payrest', 'payrest' );
 
 //ajax生成登录二维码
 function weauth_qr_gen(){
@@ -1517,13 +2296,6 @@ function git_comment_author_link( $link, $author_id, $author_nicename ) {
 	return $link;
 }
 add_filter( 'author_link', 'git_comment_author_link', 10, 3 );
-
-//生成订单号编码
-function git_order_id(){
-	date_default_timezone_set('Asia/Shanghai');
-	$order_id = 'E' . date("YmdHis") . mt_rand(10000, 99999);
-	return $order_id;
-}
 
 //默认头像
 function deel_avatar_default() {

@@ -78,6 +78,9 @@ fi
 wp theme activate Git-alpha >/dev/null
 wp rewrite structure '/%postname%/' --hard >/dev/null 2>&1 || true
 wp eval-file /var/www/html/wp-content/themes/Git-alpha/tests/seed.php >/dev/null
+if dc exec -T wpcli test -f /var/www/html/wp-content/themes/Git-alpha/tests/seed-payments.php >/dev/null 2>&1; then
+  wp eval-file /var/www/html/wp-content/themes/Git-alpha/tests/seed-payments.php >/dev/null
+fi
 
 printf 'smoke: ready\n' > /tmp/wordpress-setup.log
 echo "setup: ready on http://localhost:${WP_PORT}"
