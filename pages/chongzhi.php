@@ -39,8 +39,6 @@ if(is_user_logged_in()) {
 <div id="payqr"></div>
 	</div>';
     echo '
-<script src="https://cdn.bootcss.com/qrious/4.0.2/qrious.min.js"></script>
-<script src="https://cdn.bootcss.com/sweetalert/2.0.0/sweetalert.min.js"></script>
 <script type="text/javascript">
 "use strict";
 var gitPayNonce = ' . wp_json_encode($pay_nonce) . ';

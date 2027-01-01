@@ -25,17 +25,50 @@ add_filter('pre_wp_mail', function ($return, $atts) {
 }, 10, 2);
 
 add_filter('pre_http_request', function ($pre, $args, $url) {
-    $file = getenv('GIT_HTTP_STUBS_FILE') ?: '/tmp/wordpress-http-stubs.json';
-    if (!is_readable($file)) {
-        return $pre;
+    @file_put_contents('/var/www/mail/wordpress-http-log.jsonl', wp_json_encode(array(
+        'url' => $url,
+        'method' => isset($args['method']) ? $args['method'] : 'GET',
+        'time' => time(),
+    )) . "\n", FILE_APPEND | LOCK_EX);
+
+    $candidates = array();
+    $env_file = getenv('GIT_HTTP_STUBS_FILE');
+    if ($env_file) {
+        $candidates[] = $env_file;
+    }
+    $candidates[] = '/var/www/mail/wordpress-http-stubs.json';
+    $candidates[] = '/tmp/wordpress-http-stubs.json';
+
+    $stubs = array();
+    foreach ($candidates as $file) {
+        if (!is_readable($file)) {
+            continue;
+        }
+        $decoded = json_decode(file_get_contents($file), true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        if (array_key_exists('active', $decoded)) {
+            if (empty($decoded['active'])) {
+                continue;
+            }
+            $stubs = isset($decoded['stubs']) && is_array($decoded['stubs']) ? $decoded['stubs'] : array();
+        } else {
+            $stubs = $decoded;
+        }
+        if (!empty($stubs)) {
+            break;
+        }
     }
 
-    $stubs = json_decode(file_get_contents($file), true);
-    if (!is_array($stubs)) {
+    if (empty($stubs)) {
         return $pre;
     }
 
     foreach ($stubs as $stub) {
+        if (!is_array($stub)) {
+            continue;
+        }
         if (!empty($stub['url_contains']) && strpos($url, $stub['url_contains']) === false) {
             continue;
         }
@@ -62,3 +95,8 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
 
     return $pre;
 }, 10, 3);
+
+if (get_option('git_perf_probe_active') === '1') {
+    add_filter('comment_flood_filter', '__return_false');
+    add_filter('duplicate_comment_id', '__return_false');
+}

@@ -11,10 +11,25 @@ add_filter('get_avatar', 'get_ssl_avatar', 10, 3);
 }
 
 //随机头像
-function local_random_avatar($avatar) {
-    $avatarsrc = 'https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/' . mt_rand(1, 1999) . '.jpg';
-    $avatar = "<img src=$avatarsrc class='avatar rand_avatar photo' />";
-    return $avatar;
+function local_random_avatar($avatar, $id_or_email = '', $size = 50, $default = '', $alt = '') {
+    $seed = '';
+    if (is_numeric($id_or_email)) {
+        $seed = 'user:' . (int) $id_or_email;
+    } elseif (is_string($id_or_email)) {
+        $seed = 'email:' . strtolower(trim($id_or_email));
+    } elseif (is_object($id_or_email)) {
+        if (!empty($id_or_email->user_id)) {
+            $seed = 'user:' . (int) $id_or_email->user_id;
+        } elseif (!empty($id_or_email->comment_author_email)) {
+            $seed = 'email:' . strtolower(trim($id_or_email->comment_author_email));
+        }
+    }
+    if ($seed === '') {
+        $seed = 'guest';
+    }
+    $index = (abs(crc32($seed)) % 12) + 1;
+    $avatarsrc = GIT_URL . '/assets/vendor/avatars/avatar-' . $index . '.jpg';
+    return "<img src='" . esc_url($avatarsrc) . "' class='avatar rand_avatar photo' />";
 }
 if (git_get_option('git_avater') == 'git_avatar_rand') {
     add_filter('get_avatar', 'local_random_avatar', 1, 5);

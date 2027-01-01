@@ -54,7 +54,6 @@ while (have_posts()):
 		 <div><img id="qrious"></div>
 		 </span>
 		 <style type="text/css">.qrimg{position:relative;}.qrimg div{display:none;width:200px;}.qrimg:hover div{z-index:99999;display:block;position: absolute;left:-50px;top:35px;}</style>
-		 <script src="https://cdn.bootcss.com/qrious/4.0.2/qrious.min.js"></script>
 		 <script type="text/javascript">
 				var qr = new QRious({
 					element: document.getElementById("qrious"),

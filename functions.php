@@ -128,20 +128,69 @@ function deel_breadcrumbs(){
     }
     return '<a title="返回首页" href="' . esc_url(home_url()) . '"><i class="fa fa-home"></i></a> <small>></small> ' . $parents . '<span class="muted">' . esc_html(get_the_title()) . '</span>';
 }
+// 本地第三方资源版本号
+function git_vendor_asset_url($relative) {
+    $relative = ltrim((string) $relative, '/');
+    $file = get_template_directory() . '/' . $relative;
+    $version = file_exists($file) ? (string) filemtime($file) : GIT_VER;
+    return add_query_arg('ver', $version, GIT_URL . '/' . $relative);
+}
+
+function git_vendor_script_config($handle) {
+    $configs = array(
+        'qrious' => array('assets/vendor/qrious/4.0.2/qrious.min.js', array(), false),
+        'sweetalert' => array('assets/vendor/sweetalert/2.0.0/sweetalert.min.js', array(), false),
+        'jquery-snowfall' => array('assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js', array(), false),
+        'git-share' => array('assets/vendor/share/share.js', array(), true),
+        'git-html5shiv' => array('assets/vendor/html5shiv/3.7.3/html5shiv.min.js', array(), false),
+    );
+    return isset($configs[$handle]) ? $configs[$handle] : null;
+}
+
+function git_register_vendor_script($handle) {
+    $config = git_vendor_script_config($handle);
+    if (!$config || wp_script_is($handle, 'registered')) {
+        return;
+    }
+    list($relative, $deps, $in_footer) = $config;
+    wp_register_script($handle, git_vendor_asset_url($relative), $deps, null, $in_footer);
+}
+
+function git_enqueue_vendor_script($handle) {
+    git_register_vendor_script($handle);
+    wp_enqueue_script($handle);
+}
+
 // 取消原有jQuery，加载自定义jQuery
 function footerScript() {
     if (!is_admin()) {
         wp_deregister_script('jquery');
         if (git_get_option('git_jqcdn') == 'git_jqcdn_upai') {
-            wp_register_script('jquery', 'https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/js/jquery-1.8.3.min.js', false, '1.0', true); //底部加载,速度快,兼容差
+            wp_register_script('jquery', git_vendor_asset_url('assets/vendor/jquery/1.8.3/jquery.min.js'), false, null, true); //底部加载,速度快,兼容差
         } else {
-            wp_register_script('jquery', GIT_URL . '/assets/js/jquery.min.js', false, '1.0', false); //头部加载,速度慢,兼容好
+            wp_register_script('jquery', git_vendor_asset_url('assets/js/jquery.min.js'), false, null, false); //头部加载,速度慢,兼容好
         }
         wp_enqueue_script('jquery');
         wp_register_script('default', GIT_URL . '/assets/js/app.js', false, '1.0', true); //底部加载
         wp_enqueue_script('default');
         wp_register_style('style', GIT_URL . '/style.css', false, '1.0');
         wp_enqueue_style('style');
+
+        git_register_vendor_script('qrious');
+        git_register_vendor_script('sweetalert');
+        git_register_vendor_script('jquery-snowfall');
+        git_register_vendor_script('git-share');
+        git_enqueue_vendor_script('git-html5shiv');
+        if (is_single() && git_get_option('git_qr_b') && !git_is_mobile()) {
+            wp_enqueue_script('qrious');
+        }
+        if (is_page_template('pages/chongzhi.php')) {
+            wp_enqueue_script('qrious');
+            wp_enqueue_script('sweetalert');
+        }
+        if (git_get_option('git_snow_b')) {
+            wp_enqueue_script('jquery-snowfall');
+        }
     }
 }
 add_action('wp_enqueue_scripts', 'footerScript');
@@ -1966,10 +2015,473 @@ function Bing_category(){
 }
 
 
+// PR5 异步任务基础层
+function git_async_event_key($job, $object_id) {
+    $job = sanitize_key((string) $job);
+    $object_id = is_numeric($object_id) ? (string) (int) $object_id : sanitize_text_field((string) $object_id);
+    return $job . ':' . $object_id;
+}
+
+function git_async_option_name($prefix, $event_key) {
+    return $prefix . md5($event_key);
+}
+
+function git_async_get_state($job, $object_id) {
+    $event_key = git_async_event_key($job, $object_id);
+    $state = get_option(git_async_option_name('git_async_state_', $event_key), null);
+    return is_array($state) ? $state : null;
+}
+
+function git_async_claim_lock($event_key, $state) {
+    global $wpdb;
+    $lock_name = git_async_option_name('git_async_lock_', $event_key);
+    $lock_value = maybe_serialize(array('event_key' => $event_key, 'created' => time()));
+    $inserted = $wpdb->query($wpdb->prepare(
+        "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+        $lock_name,
+        $lock_value
+    ));
+    if (!$inserted) {
+        $existing = $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+            $lock_name
+        ));
+        if ($existing) {
+            $data = maybe_unserialize($existing);
+            $created = (is_array($data) && isset($data['created'])) ? (int) $data['created'] : 0;
+            if ($created > 0 && (time() - $created) > 15 * MINUTE_IN_SECONDS) {
+                $deleted = $wpdb->query($wpdb->prepare(
+                    "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+                    $lock_name,
+                    $existing
+                ));
+                if ($deleted) {
+                    $inserted = $wpdb->query($wpdb->prepare(
+                        "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+                        $lock_name,
+                        $lock_value
+                    ));
+                }
+            }
+        }
+    }
+    if (!$inserted) {
+        return false;
+    }
+    update_option(git_async_option_name('git_async_state_', $event_key), $state, false);
+    return true;
+}
+
+function git_async_earliest_pending_event() {
+    $cron = _get_cron_array();
+    if (!is_array($cron)) {
+        return 0;
+    }
+    $earliest = 0;
+    foreach ($cron as $timestamp => $hooks) {
+        if (!is_array($hooks)) {
+            continue;
+        }
+        if (isset($hooks['git_async_dispatch']) || isset($hooks['git_theme_update_cron'])) {
+            $timestamp = (int) $timestamp;
+            if ($earliest === 0 || $timestamp < $earliest) {
+                $earliest = $timestamp;
+            }
+        }
+    }
+    return $earliest;
+}
+
+function git_async_record_cron_run() {
+    update_option('git_async_last_cron_run', time(), false);
+}
+
+function git_async_cron_health_notice() {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $earliest = git_async_earliest_pending_event();
+    if (!$earliest || $earliest > time() - 15 * MINUTE_IN_SECONDS) {
+        return;
+    }
+    $last_run = (int) get_option('git_async_last_cron_run', 0);
+    if ($last_run >= $earliest) {
+        return;
+    }
+    echo '<div class="notice notice-warning"><p>检测到异步任务已逾期。请启用 WP-Cron loopback，或配置系统 cron 定时执行 <code>wp cron event run --due-now</code>。</p></div>';
+}
+add_action('admin_notices', 'git_async_cron_health_notice');
+
+function git_async_release_lock($event_key) {
+    global $wpdb;
+    $lock_name = git_async_option_name('git_async_lock_', $event_key);
+    $wpdb->delete($wpdb->options, array('option_name' => $lock_name));
+    delete_option(git_async_option_name('git_async_state_', $event_key));
+}
+
+function git_async_schedule($job, $object_id, $args = array()) {
+    $event_key = git_async_event_key($job, $object_id);
+    if (wp_next_scheduled('git_async_dispatch', array($job, $object_id, $args))) {
+        return false;
+    }
+    $state = array(
+        'event_key' => $event_key,
+        'job' => sanitize_key((string) $job),
+        'object_id' => $object_id,
+        'args' => $args,
+        'status' => 'pending',
+        'attempts' => 0,
+        'last_error' => '',
+        'next_retry' => 0,
+        'created' => time(),
+    );
+    if (!git_async_claim_lock($event_key, $state)) {
+        return false;
+    }
+    $scheduled = wp_schedule_single_event(time(), 'git_async_dispatch', array($job, $object_id, $args));
+    if (!$scheduled) {
+        git_async_release_lock($event_key);
+        return false;
+    }
+    return true;
+}
+
+function git_async_dispatch($job, $object_id, $args = array()) {
+    if (!is_array($args)) {
+        $args = array();
+    }
+    git_async_record_cron_run();
+    $event_key = git_async_event_key($job, $object_id);
+    $state_key = git_async_option_name('git_async_state_', $event_key);
+    $state = get_option($state_key, null);
+    if (!is_array($state)) {
+        return;
+    }
+    $state['attempts'] = (int) (isset($state['attempts']) ? $state['attempts'] : 0) + 1;
+    $state['status'] = 'running';
+    update_option($state_key, $state, false);
+
+    $result = git_async_run_job($job, $object_id, $args);
+    if ($result === true) {
+        git_async_release_lock($event_key);
+        do_action('git_async_job_complete', $job, $object_id, $args);
+        return;
+    }
+
+    $message = is_wp_error($result) ? $result->get_error_message() : 'unknown error';
+    $state['last_error'] = (string) $message;
+    if ($state['attempts'] <= 3) {
+        $delay = min(15 * MINUTE_IN_SECONDS, 60 * pow(2, $state['attempts'] - 1));
+        $state['status'] = 'pending';
+        $state['next_retry'] = time() + $delay;
+        update_option($state_key, $state, false);
+        wp_schedule_single_event($state['next_retry'], 'git_async_dispatch', array($job, $object_id, $args));
+    } else {
+        $state['status'] = 'failed';
+        update_option($state_key, $state, false);
+        git_async_release_lock($event_key);
+        update_option($state_key, $state, false);
+    }
+}
+add_action('git_async_dispatch', 'git_async_dispatch', 10, 3);
+
+function git_async_run_job($job, $object_id, $args) {
+    switch (sanitize_key((string) $job)) {
+        case 'weibo_sync':
+            return git_async_run_weibo_sync((int) $object_id, $args);
+        case 'baidu_submit':
+            return git_async_run_baidu_submit((int) $object_id, $args);
+        case 'baidu_record':
+            return git_async_run_baidu_record((int) $object_id, $args);
+        case 'serverchan':
+            return git_async_run_serverchan((int) $object_id, $args);
+        case 'bing_bg':
+            return git_async_run_bing_bg($args);
+        case 'external_link':
+            return git_async_run_external_link((string) $object_id, $args);
+        case 'theme_update_check':
+            return git_async_run_theme_update_check($args);
+    }
+    return new WP_Error('git_async_unknown_job', 'Unknown async job');
+}
+
+function git_async_http_error($response, $fallback) {
+    if (is_wp_error($response)) {
+        return new WP_Error('git_async_http_error', $response->get_error_message());
+    }
+    $code = (int) wp_remote_retrieve_response_code($response);
+    if ($code < 200 || $code >= 300) {
+        return new WP_Error('git_async_http_status', $fallback . ' HTTP ' . $code);
+    }
+    return null;
+}
+
+function git_async_run_weibo_sync($post_id, $args) {
+    if (get_post_meta($post_id, 'git_weibo_sync', true) == 1) {
+        return true;
+    }
+    $post = get_post($post_id);
+    if (!$post || $post->post_status !== 'publish') {
+        return true;
+    }
+    $appkey = git_get_option('git_wbapky_b');
+    $username = git_get_option('git_wbuser_b');
+    $userpassword = git_get_option('git_wbpasd_b');
+    $keywords = '';
+    $tags = wp_get_post_tags($post_id);
+    if (is_array($tags)) {
+        foreach ($tags as $tag) {
+            $keywords .= '#' . $tag->name . '#';
+        }
+    }
+    $string1 = '【' . strip_tags($post->post_title) . '】：';
+    $string2 = $keywords . ' [阅读全文]：' . get_permalink($post_id);
+    $wb_num = (138 - WeiboLength($string1 . $string2)) * 2;
+    $status = $string1 . mb_strimwidth(strip_tags(apply_filters('the_content', $post->post_content)), 0, max(0, $wb_num), '...') . $string2;
+    $response = wp_remote_post('https://api.weibo.com/2/statuses/update.json', array(
+        'timeout' => 5,
+        'body' => array('status' => $status, 'source' => $appkey),
+        'headers' => array('Authorization' => 'Basic ' . base64_encode($username . ':' . $userpassword)),
+    ));
+    $error = git_async_http_error($response, 'weibo');
+    if ($error) {
+        return $error;
+    }
+    add_post_meta($post_id, 'git_weibo_sync', 1, true);
+    return true;
+}
+
+function git_async_run_baidu_submit($post_id, $args) {
+    if (get_post_meta($post_id, 'git_baidu_submit', true) == 1) {
+        return true;
+    }
+    $api = (string) git_get_option('git_sitemap_api');
+    if ($api === '') {
+        return true;
+    }
+    $response = wp_remote_post($api, array(
+        'timeout' => 5,
+        'method' => 'POST',
+        'body' => get_permalink($post_id),
+        'headers' => array('Content-Type' => 'text/plain'),
+    ));
+    $error = git_async_http_error($response, 'baidu_submit');
+    if ($error) {
+        return $error;
+    }
+    $body = wp_remote_retrieve_body($response);
+    $decoded = json_decode($body, true);
+    if (is_array($decoded) && array_key_exists('success', $decoded)) {
+        add_post_meta($post_id, 'git_baidu_submit', 1, true);
+        return true;
+    }
+    return new WP_Error('git_async_baidu_submit', 'baidu submit response missing success');
+}
+
+function git_async_run_baidu_record($post_id, $args) {
+    if (metadata_exists('post', $post_id, 'baidu_record') && (int) get_post_meta($post_id, 'baidu_record', true) === 1) {
+        return true;
+    }
+    $url = get_permalink($post_id);
+    $response = wp_remote_get('http://www.baidu.com/s?wd=' . rawurlencode($url), array('timeout' => 5));
+    $error = git_async_http_error($response, 'baidu_record');
+    if ($error) {
+        return $error;
+    }
+    $body = wp_remote_retrieve_body($response);
+    $indexed = (strpos($body, '没有找到该URL，您可以直接访问') === false && strpos($body, '很抱歉，没有找到与') === false) ? 1 : 0;
+    update_post_meta($post_id, 'baidu_record', $indexed);
+    return true;
+}
+
+function git_async_run_serverchan($comment_id, $args) {
+    $comment = get_comment($comment_id);
+    if (!$comment) {
+        return true;
+    }
+    $key = (string) git_get_option('git_Server_key');
+    if ($key === '') {
+        return true;
+    }
+    $text = '网站上有新的评论，请及时查看';
+    $desp = '' . $comment->comment_content . "\n***\n<br>\n* 评论人 ：" . get_comment_author($comment_id) . "\n* 文章标题 ：" . get_the_title($comment->comment_post_ID) . "\n* 文章链接 ：" . get_permalink($comment->comment_post_ID) . "\n";
+    $response = wp_remote_post('http://sc.ftqq.com/' . rawurlencode($key) . '.send', array(
+        'timeout' => 5,
+        'body' => array('text' => $text, 'desp' => $desp),
+    ));
+    $error = git_async_http_error($response, 'serverchan');
+    if ($error) {
+        return $error;
+    }
+    return true;
+}
+
+function git_async_run_bing_bg($args) {
+    $response = wp_remote_get('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1', array('timeout' => 5));
+    $error = git_async_http_error($response, 'bing');
+    if ($error) {
+        return $error;
+    }
+    $arr = json_decode(wp_remote_retrieve_body($response));
+    if (!isset($arr->images[0]->url) || !is_string($arr->images[0]->url) || $arr->images[0]->url === '') {
+        return new WP_Error('git_async_bing', 'invalid bing response');
+    }
+    set_transient('Bing_img', 'https://cn.bing.com' . $arr->images[0]->url, DAY_IN_SECONDS);
+    return true;
+}
+
+function git_external_link_transient_key($url) {
+    return 'git_extlink_' . md5((string) $url);
+}
+
+function git_parse_external_link_meta($html, $charset = '') {
+    $html = (string) $html;
+    $fallback_title = '我是标题我是标题我是标题我是标题我是标题我是标题我是标题';
+    $title = '';
+    $description = '';
+    $encoding = strtoupper(trim((string) $charset));
+    if ($encoding === '' && preg_match('/<meta[^>]+charset=["\']?\s*([a-zA-Z0-9_\-]+)/i', $html, $charset_match)) {
+        $encoding = strtoupper($charset_match[1]);
+    }
+    if ($encoding !== '' && !in_array($encoding, array('UTF-8', 'UTF8'), true) && function_exists('mb_convert_encoding')) {
+        $converted = @mb_convert_encoding($html, 'UTF-8', $encoding);
+        if (is_string($converted) && $converted !== '') {
+            $html = $converted;
+        }
+    }
+    if (class_exists('DOMDocument')) {
+        $previous = libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        $loaded = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if ($loaded) {
+            $title_nodes = $dom->getElementsByTagName('title');
+            if ($title_nodes->length > 0) {
+                $title = trim($title_nodes->item(0)->textContent);
+            }
+            foreach ($dom->getElementsByTagName('meta') as $meta) {
+                if (strtolower(trim($meta->getAttribute('name'))) === 'description') {
+                    $description = trim($meta->getAttribute('content'));
+                    if ($description !== '') {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if ($title === '' && preg_match('!<title[^>]*>(.*?)</title>!is', $html, $matches)) {
+        $title = trim(html_entity_decode(strip_tags($matches[1]), ENT_QUOTES, 'UTF-8'));
+    }
+    if ($description === '') {
+        if (preg_match("/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"'](.*?)[\"']/is", $html, $matches)) {
+            $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
+        } elseif (preg_match("/<meta[^>]+content=[\"'](.*?)[\"'][^>]+name=[\"']description[\"']/is", $html, $matches)) {
+            $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
+        }
+    }
+    if ($title === '') {
+        $title = $fallback_title;
+    }
+    return array('title' => $title, 'description' => $description);
+}
+
+function git_external_link_meta($url) {
+    $key = git_external_link_transient_key($url);
+    $cached = get_transient($key);
+    if (is_array($cached) && isset($cached['title'])) {
+        return $cached;
+    }
+    $fallback = array(
+        'title' => '我是标题我是标题我是标题我是标题我是标题我是标题我是标题',
+        'description' => '',
+        'fetched_at' => 0,
+    );
+    git_async_schedule('external_link', substr(hash('sha256', (string) $url), 0, 32), array('url' => (string) $url));
+    return $fallback;
+}
+
+function git_async_run_external_link($object_id, $args) {
+    $url = isset($args['url']) ? (string) $args['url'] : '';
+    if ($url === '') {
+        return new WP_Error('git_async_url', 'missing url');
+    }
+    $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 3));
+    $error = git_async_http_error($response, 'external_link');
+    if ($error) {
+        return $error;
+    }
+    $charset = '';
+    $content_type = wp_remote_retrieve_header($response, 'content-type');
+    if (is_string($content_type) && preg_match('/charset\s*=\s*([^\s;]+)/i', $content_type, $charset_match)) {
+        $charset = trim($charset_match[1], "\"'\t\n\r\0\x0B");
+    }
+    $meta = git_parse_external_link_meta(wp_remote_retrieve_body($response), $charset);
+    $meta['fetched_at'] = time();
+    set_transient(git_external_link_transient_key($url), $meta, 12 * HOUR_IN_SECONDS);
+    return true;
+}
+
 //主题自动更新服务
+function git_theme_update_checker() {
+    if (empty($GLOBALS['git_theme_update_checker']) && !git_get_option('git_updates_b')) {
+        if (!class_exists('ThemeUpdateChecker')) {
+            include get_template_directory() . '/modules/updates.php';
+        }
+        $GLOBALS['git_theme_update_checker'] = new ThemeUpdateChecker('Git-alpha', 'https://u.gitcafe.net/api/info.json');
+    }
+    return !empty($GLOBALS['git_theme_update_checker']) ? $GLOBALS['git_theme_update_checker'] : null;
+}
+
+function git_run_theme_update_check() {
+    git_async_record_cron_run();
+    $checker = git_theme_update_checker();
+    if ($checker) {
+        $checker->checkForUpdates();
+    }
+}
+
+function git_schedule_theme_update_check() {
+    if (git_get_option('git_updates_b')) {
+        return;
+    }
+    if (!wp_next_scheduled('git_theme_update_cron')) {
+        $last = (int) get_option('git_theme_update_last_check', 0);
+        if ($last === 0 || (time() - $last) >= DAY_IN_SECONDS) {
+            wp_schedule_single_event(time(), 'git_theme_update_cron');
+        }
+    }
+}
+add_action('git_theme_update_cron', 'git_run_theme_update_check');
+
+function git_maybe_force_theme_update_check() {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $force = false;
+    if (isset($_GET['git_force_theme_update_check'])) {
+        $nonce = isset($_GET['_wpnonce']) ? sanitize_text_field(wp_unslash($_GET['_wpnonce'])) : '';
+        $force = (bool) wp_verify_nonce($nonce, 'git_force_theme_update_check');
+    }
+    if (get_option('git_force_theme_update_check') === '1') {
+        delete_option('git_force_theme_update_check');
+        $force = true;
+    }
+    if ($force) {
+        git_async_schedule('theme_update_check', 'update');
+    } else {
+        git_schedule_theme_update_check();
+    }
+}
+add_action('admin_init', 'git_maybe_force_theme_update_check');
+
+function git_async_run_theme_update_check($args) {
+    git_run_theme_update_check();
+    return true;
+}
+
 if (!git_get_option('git_updates_b')) {
-    include 'modules/updates.php';
-    new ThemeUpdateChecker('Git-alpha', 'https://u.gitcafe.net/api/info.json');
+    git_theme_update_checker();
 }
 
 //评论拒绝HTML代码
@@ -2194,48 +2706,48 @@ if (!defined('UM_DIR') || !defined('WC_PLUGIN_FILE')) { /*如果安装um/Woo的�
 }
 
 //压缩html代码
+function wp_compress_html_main($buffer){
+    if ( substr( ltrim( $buffer ), 0, 5) == '<?xml' ) return $buffer;
+    $initial = strlen($buffer);
+    if ($initial < 4096) return $buffer;
+    $buffer = explode("<!--wp-compress-html-->", $buffer);
+    $count = count($buffer);
+    $buffer_out = '';
+    for ($i = 0; $i < $count; $i++) {
+        if (stristr($buffer[$i], '<!--wp-compress-html no compression-->')) {
+            $buffer[$i] = str_replace("<!--wp-compress-html no compression-->", " ", $buffer[$i]);
+        } else {
+            $buffer[$i] = str_replace("\t", " ", $buffer[$i]);
+            $buffer[$i] = str_replace("\n\n", "\n", $buffer[$i]);
+            $buffer[$i] = str_replace("\n", "", $buffer[$i]);
+            $buffer[$i] = str_replace("\r", "", $buffer[$i]);
+            while (stristr($buffer[$i], '  ')) {
+                $buffer[$i] = str_replace("  ", " ", $buffer[$i]);
+            }
+        }
+        $buffer_out .= $buffer[$i];
+    }
+    $final = strlen($buffer_out);
+    $savings = $initial !== 0 ? round(($initial - $final) / $initial * 100, 2) : 0;
+    $buffer_out .= "\n<!--压缩前的大小: {$initial} bytes; 压缩后的大小: {$final} bytes; 节约：{$savings}% -->";
+    return $buffer_out;
+}
+function wp_compress_html(){
+    if (is_admin() || wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST) || is_feed()) {
+        return;
+    }
+    ob_start('wp_compress_html_main');
+}
+function git_unCompress($content)
+{
+    if (preg_match_all('/(crayon-|<?xml|script|textarea|<\\/pre>)/i', $content, $matches)) {
+        $content = '<!--wp-compress-html--><!--wp-compress-html no compression-->' . $content;
+        $content .= '<!--wp-compress-html no compression--><!--wp-compress-html-->';
+    }
+    return $content;
+}
 if (git_get_option('git_compress')) {
-    function wp_compress_html(){
-        function wp_compress_html_main($buffer){
-            if ( substr( ltrim( $buffer ), 0, 5) == '<?xml' ) return $buffer;
-            $initial = strlen($buffer);
-            $buffer = explode("<!--wp-compress-html-->", $buffer);
-            $count = count($buffer);
-            for ($i = 0; $i <= $count; $i++) {
-                if (stristr($buffer[$i], '<!--wp-compress-html no compression-->')) {
-                    $buffer[$i] = str_replace("<!--wp-compress-html no compression-->", " ", $buffer[$i]);
-                } else {
-                    $buffer[$i] = str_replace("\t", " ", $buffer[$i]);
-                    $buffer[$i] = str_replace("\n\n", "\n", $buffer[$i]);
-                    $buffer[$i] = str_replace("\n", "", $buffer[$i]);
-                    $buffer[$i] = str_replace("\r", "", $buffer[$i]);
-                    while (stristr($buffer[$i], '  ')) {
-                        $buffer[$i] = str_replace("  ", " ", $buffer[$i]);
-                    }
-                }
-                $buffer_out .= $buffer[$i];
-            }
-            $final = strlen($buffer_out);
-            if ($initial !== 0) {
-                $savings = ($initial - $final) / $initial * 100;
-            } else {
-                $savings = 0;
-            }
-            $savings = round($savings, 2);
-            $buffer_out .= "\n<!--压缩前的大小: {$initial} bytes; 压缩后的大小: {$final} bytes; 节约：{$savings}% -->";
-            return $buffer_out;
-        }
-            ob_start("wp_compress_html_main");
-    }
     add_action('get_header', 'wp_compress_html');
-    function git_unCompress($content)
-    {
-        if (preg_match_all('/(crayon-|<?xml|script|textarea|<\\/pre>)/i', $content, $matches)) {
-            $content = '<!--wp-compress-html--><!--wp-compress-html no compression-->' . $content;
-            $content .= '<!--wp-compress-html no compression--><!--wp-compress-html-->';
-        }
-        return $content;
-    }
     add_filter('the_content', 'git_unCompress');
 }
 //增强编辑器开始
@@ -2249,11 +2761,16 @@ add_filter('mce_buttons_3', 'git_editor_buttons');
 //获取访客VIP样式
 if (git_get_option('git_vip')):
     function get_author_class($comment_author_email, $user_id) {
-        $author_count = get_transient('author_count');
+        $normalized_email = strtolower(trim((string) $comment_author_email));
+        $cache_key = 'author_count_' . md5($normalized_email);
+        $author_count = get_transient($cache_key);
         if(false === $author_count){
         global $wpdb;
-        $author_count = count($wpdb->get_results("SELECT comment_ID as author_count FROM $wpdb->comments WHERE comment_author_email = '$comment_author_email' "));
-        set_transient('author_count', $author_count, 60*60*2);//缓存2小时
+        $author_count = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM $wpdb->comments WHERE comment_author_email = %s",
+            $normalized_email
+        ));
+        set_transient($cache_key, $author_count, 60*60*2);//缓存2小时
         }
         if ($author_count >= 1 && $author_count < git_get_option('git_vip1')) echo '<a class="vip1" title="评论达人 LV.1"></a>';
         else if ($author_count >= git_get_option('git_vip1') && $author_count < git_get_option('git_vip2')) echo '<a class="vip2" title="评论达人 LV.2"></a>';
@@ -2340,20 +2857,6 @@ if (git_get_option('git_admin')) {
     add_action('login_enqueue_scripts', 'git_login_protection');
 }
 //删除到这里结束
-
-//获取云落的远程通知，加入缓存，1天一次
-function get_Yunluo_Notice(){
-	$Yunluo_Notice = get_transient('Yunluo_Notice');
-	if(false === $Yunluo_Notice){
-        $Yunluo_Notice = wp_remote_get('https://u.gitcafe.net/api/notice.txt')['body'];
-		if ( is_array( $Yunluo_Notice ) && !is_wp_error($Yunluo_Notice) && $Yunluo_Notice['response']['code'] == '200' ) {
-			set_transient('Yunluo_Notice', $Yunluo_Notice, 60*60*12);//缓存12小时
-		}else{
-			set_transient('Yunluo_Notice', '有点小尴尬哈啊，服务器菌暂时有点累了呢，先休息一会儿~，', 60*60*2);//缓存2小时
-		}
-    }
-    return $Yunluo_Notice;
-}
 
 //获取页面id，并且不可重用
 function git_page_id( $pagephp ) {

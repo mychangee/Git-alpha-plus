@@ -96,22 +96,29 @@ function tag_sort($a, $b) {
     return (strlen($a->name) > strlen($b->name)) ? -1 : 1;
 }
 function tag_link($content) {
+    if (is_admin() || wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST) || is_feed()) {
+        return $content;
+    }
     global $match_num_min, $match_num_max;
     $case = 'i';
     $posttags = get_the_tags();
-    if ($posttags) {
+    if (is_array($posttags) && !is_wp_error($posttags)) {
         usort($posttags, "tag_sort");
         foreach ($posttags as $tag) {
             $link = get_tag_link($tag->term_id);
             $keyword = $tag->name;
+            $quoted_keyword = preg_quote($keyword, '|');
             $cleankeyword = stripslashes($keyword);
             $url = "<a href=\"$link\" title=\"" . str_replace('%s', addcslashes($cleankeyword, '$') , '查看更多关于%s的文章') . "\"";
             $url.= ' target="_blank"';
             $url.= ">" . addcslashes($cleankeyword, '$') . "</a>";
-            $limit = $match_num_max;
-            $content = preg_replace('|(<a[^>]+>)(.*)(' . $keyword . ')(.*)(</a[^>]*>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
-            $content = preg_replace('|(<img)(.*?)(' . $keyword . ')(.*?)(>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
-            $content = preg_replace('|(<h[^>]+>)(.*)(' . $keyword . ')(.*)(</h[^>]*>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
+            $limit = (is_numeric($match_num_max) && (int) $match_num_max > 0) ? (int) $match_num_max : (int) git_get_option('git_autolink_2');
+            if ($limit <= 0) {
+                $limit = 6;
+            }
+            $content = preg_replace('|(<a[^>]+>)(.*)(' . $quoted_keyword . ')(.*)(</a[^>]*>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
+            $content = preg_replace('|(<img)(.*?)(' . $quoted_keyword . ')(.*?)(>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
+            $content = preg_replace('|(<h[^>]+>)(.*)(' . $quoted_keyword . ')(.*)(</h[^>]*>)|U' . $case, '$1$2%&&&&&%$4$5', $content);
             $cleankeyword = preg_quote($cleankeyword, '\'');
             $regEx = '\'(?!((<.*?)|(<a.*?)))(' . $cleankeyword . ')(?!(([^<>]*?)>)|([^>]*?</a>))\'s' . $case;
             $content = preg_replace($regEx, $url, $content, $limit);

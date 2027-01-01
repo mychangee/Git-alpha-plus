@@ -211,6 +211,69 @@ function ssid_return_value($value, $column_name, $id) {
 }
 add_filter('manage_users_custom_column', 'ssid_return_value', 10, 3);
 //用户列表显示积分
+function git_admin_users_capture_query_args($args) {
+    $GLOBALS['git_admin_users_query_args'] = $args;
+    return $args;
+}
+add_filter('users_list_table_query_args', 'git_admin_users_capture_query_args');
+
+function git_admin_users_stats_data($refresh = false) {
+    static $loaded = false;
+    static $point_map = array();
+    static $comment_map = array();
+    if ($loaded && !$refresh) {
+        return array($point_map, $comment_map);
+    }
+    $loaded = true;
+    $point_map = array();
+    $comment_map = array();
+    global $wpdb, $wp_list_table;
+    $ids = array();
+    if (is_object($wp_list_table) && !empty($wp_list_table->items) && is_array($wp_list_table->items)) {
+        foreach ($wp_list_table->items as $item) {
+            if (is_object($item) && isset($item->ID)) {
+                $ids[] = (int) $item->ID;
+            } elseif (is_numeric($item)) {
+                $ids[] = (int) $item;
+            }
+        }
+    }
+    if (empty($ids) && !empty($GLOBALS['git_admin_users_query_args']) && is_array($GLOBALS['git_admin_users_query_args'])) {
+        $users = get_users($GLOBALS['git_admin_users_query_args']);
+        if (is_array($users)) {
+            foreach ($users as $user) {
+                if (is_object($user) && isset($user->ID)) {
+                    $ids[] = (int) $user->ID;
+                }
+            }
+        }
+    }
+    $ids = array_values(array_unique(array_filter($ids)));
+    if (empty($ids)) {
+        return array($point_map, $comment_map);
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+    if (class_exists('Points_Database')) {
+        $table = Points_Database::points_get_table('users');
+        $args = array_merge(array(POINTS_STATUS_ACCEPTED), $ids);
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT user_id, SUM(points) AS total FROM {$table} WHERE status = %s AND user_id IN ({$placeholders}) GROUP BY user_id",
+            $args
+        ));
+        foreach ((array) $rows as $row) {
+            $point_map[(int) $row->user_id] = (int) $row->total;
+        }
+    }
+    $comment_rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT user_id, COUNT(*) AS total FROM {$wpdb->comments} WHERE comment_approved = '1' AND user_id IN ({$placeholders}) GROUP BY user_id",
+        $ids
+    ));
+    foreach ((array) $comment_rows as $row) {
+        $comment_map[(int) $row->user_id] = (int) $row->total;
+    }
+    return array($point_map, $comment_map);
+}
+
 add_filter('manage_users_columns', 'my_users_columns');
 function my_users_columns($columns) {
     $columns['points'] = '金币';
@@ -218,13 +281,12 @@ function my_users_columns($columns) {
 }
 function output_my_users_columns($value, $column_name, $user_id) {
     if ($column_name == 'points') {
-        $jinbi = Points::get_user_total_points($user_id, POINTS_STATUS_ACCEPTED);
+        list($point_map, $comment_map) = git_admin_users_stats_data();
+        $jinbi = isset($point_map[(int) $user_id]) ? $point_map[(int) $user_id] : 0;
         if ($jinbi != "") {
-            $ret = $jinbi;
-            return $ret;
+            return $jinbi;
         } else {
-            $ret = '穷逼一个';
-            return $ret;
+            return '穷逼一个';
         }
     }
     return $value;
@@ -258,17 +320,12 @@ function git_users_comments($columns) {
 add_filter('manage_users_columns', 'git_users_comments');
 function git_show_users_comments($value, $column_name, $user_id) {
     if ($column_name == 'comments') {
-        $comments_counts = get_comments(array(
-            'status' => '1',
-            'user_id' => $user_id,
-            'count' => true
-        ));
+        list($point_map, $comment_map) = git_admin_users_stats_data();
+        $comments_counts = isset($comment_map[(int) $user_id]) ? $comment_map[(int) $user_id] : 0;
         if ($comments_counts != "") {
-            $ret = $comments_counts;
-            return $ret;
+            return $comments_counts;
         } else {
-            $ret = '暂未评论';
-            return $ret;
+            return '暂未评论';
         }
     }
     return $value;

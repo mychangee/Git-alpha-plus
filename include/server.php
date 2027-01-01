@@ -3,39 +3,11 @@
 //新文章同步到新浪微博
 function post_to_sina_weibo($post_ID) {
     if (get_post_meta($post_ID, 'git_weibo_sync', true) == 1) return;
-    $get_post_info = get_post($post_ID);
-    $get_post_centent = get_post($post_ID)->post_content;
-    $get_post_title = get_post($post_ID)->post_title;
-    if ($get_post_info->post_status == 'publish' && $_POST['original_post_status'] != 'publish') {
-        $appkey = git_get_option('git_wbapky_b');
-        $username = git_get_option('git_wbuser_b');
-        $userpassword = git_get_option('git_wbpasd_b');
-        $request = new WP_Http;
-        $keywords = "";
-        $tags = wp_get_post_tags($post_ID);
-        foreach ($tags as $tag) {
-            $keywords = $keywords . '#' . $tag->name . "#";
-        }
-        $string1 = '【' . strip_tags($get_post_title) . '】：';
-        $string2 = $keywords . ' [阅读全文]：' . get_permalink($post_ID);
-        /* 微博字数控制，避免超标同步失败 */
-        $wb_num = (138 - WeiboLength($string1 . $string2)) * 2;
-        $status = $string1 . mb_strimwidth(strip_tags(apply_filters('the_content', $get_post_centent)) , 0, $wb_num, '...') . $string2;
-        $api_url = 'https://api.weibo.com/2/statuses/update.json';
-        $body = array(
-            'status' => $status,
-            'source' => $appkey
-        );
-        $headers = array(
-            'Authorization' => 'Basic ' . base64_encode("$username:$userpassword")
-        );
-        $result = $request->post($api_url, array(
-            'body' => $body,
-            'headers' => $headers
-        ));
-        /* 若同步成功，则给新增自定义栏目git_weibo_sync，避免以后更新文章重复同步 */
-        add_post_meta($post_ID, 'git_weibo_sync', 1, true);
-    }
+    $post = get_post($post_ID);
+    if (!$post || $post->post_status !== 'publish') return;
+    $original_status = isset($_POST['original_post_status']) ? sanitize_text_field(wp_unslash($_POST['original_post_status'])) : '';
+    if ($original_status === 'publish') return;
+    git_async_schedule('weibo_sync', (int) $post_ID);
 }
 if (git_get_option('git_sinasync_b')) {
     add_action('publish_post', 'post_to_sina_weibo', 0);
@@ -87,31 +59,21 @@ function arr_split_zh($tempaddtext) {
 //百度收录提示
 if (git_get_option('git_baidurecord_b') && function_exists('curl_init')) {
     function baidu_check($url, $post_id){
-        $baidu_record = get_post_meta($post_id, 'baidu_record', true);
-        if ($baidu_record != 1) {
-            $url = 'http://www.baidu.com/s?wd=' . $url;
-            $curl = curl_init();
-            curl_setopt($curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-            curl_setopt($curl, CURLOPT_URL, $url);
-            curl_setopt($curl, CURLOPT_RETURNTRANSFER, 1);
-            $rs = curl_exec($curl);
-            curl_close($curl);
-            if (!strpos($rs, '没有找到该URL，您可以直接访问') && !strpos($rs, '很抱歉，没有找到与')) {
-                update_post_meta($post_id, 'baidu_record', 1) || add_post_meta($post_id, 'baidu_record', 1, true);
-                return 1;
-            } else {
-                return 0;
-            }
-        } else {
-            return 1;
-        }
+        return git_async_run_baidu_record((int) $post_id, array('url' => $url));
     }
     function baidu_record($post_id = null){
-        $post_id = null === $post_id ? get_the_ID() : $post_id;
-        if (baidu_check(get_permalink($post_id), $post_id) == 1) {
-            echo '<a target="_blank" title="点击查看" rel="external nofollow" href="http://www.baidu.com/s?wd=' . get_the_title() . '">已收录</a>';
+        $post_id = null === $post_id ? get_the_ID() : (int) $post_id;
+        if (!$post_id) return;
+        if (!metadata_exists('post', $post_id, 'baidu_record')) {
+            git_async_schedule('baidu_record', $post_id);
+            $baidu_record = 0;
         } else {
-            echo '<a style="color:red;" rel="external nofollow" title="点击提交，谢谢您！" target="_blank" href="http://zhanzhang.baidu.com/sitesubmit/index?sitename=' . get_permalink() . '">未收录</a>';
+            $baidu_record = (int) get_post_meta($post_id, 'baidu_record', true);
+        }
+        if ($baidu_record === 1) {
+            echo '<a target="_blank" title="点击查看" rel="external nofollow" href="' . esc_url('http://www.baidu.com/s?wd=' . rawurlencode(get_the_title($post_id))) . '">已收录</a>';
+        } else {
+            echo '<a style="color:red;" rel="external nofollow" title="点击提交，谢谢您！" target="_blank" href="' . esc_url('http://zhanzhang.baidu.com/sitesubmit/index?sitename=' . get_permalink($post_id)) . '">未收录</a>';
         }
     }
 }
@@ -168,21 +130,8 @@ if (is_admin() && git_get_option('git_cdnurl_b') && git_get_option('git_adminqn_
 if (git_get_option('git_sitemap_api')) {
     function Git_Baidu_Submit($post_ID) {
         if (get_post_meta($post_ID, 'git_baidu_submit', true) == 1) return;
-        $url = get_permalink($post_ID);
-        $api = git_get_option('git_sitemap_api');
-        $request = new WP_Http;
-        $result = $request->request($api, array(
-            'method' => 'POST',
-            'body' => $url,
-            'headers' => 'Content-Type: text/plain'
-        ));
-        if ( is_array( $result ) && !is_wp_error($result) && $result['response']['code'] == '200' ) {
-            error_log('baidu_submit_result：'.$result['body']);
-            $result = json_decode($result['body'], true);
-        }
-        if (is_array($result) && array_key_exists('success', $result)) {
-            add_post_meta($post_ID, 'git_baidu_submit', 1, true);
-        }
+        if ((string) git_get_option('git_sitemap_api') === '') return;
+        git_async_schedule('baidu_submit', (int) $post_ID);
     }
     add_action('publish_post', 'Git_Baidu_Submit', 0);
 }
@@ -224,29 +173,7 @@ add_filter( 'login_form_middle', 'weixin_login_middle', 10, 1 );
 //评论微信推送
 if (git_get_option('git_Server') && !is_admin()) {
     function sc_send($comment_id) {
-        $text = '网站上有新的评论，请及时查看'; //微信推送信息标题
-        $comment = get_comment($comment_id);
-        $desp = '' . $comment->comment_content . '
-***
-<br>
-* 评论人 ：' . get_comment_author($comment_id) . '
-* 文章标题 ：' . get_the_title() . '
-* 文章链接 ：' . get_the_permalink($comment->comment_post_ID) . '
-	'; //微信推送内容正文
-        $key = git_get_option('git_Server_key');
-        $postdata = http_build_query(array(
-            'text' => $text,
-            'desp' => $desp
-        ));
-        $opts = array(
-            'http' => array(
-                'method' => 'POST',
-                'header' => 'Content-type: application/x-www-form-urlencoded',
-                'content' => $postdata
-            )
-        );
-        $context = stream_context_create($opts);
-        return $result = file_get_contents('http://sc.ftqq.com/' . $key . '.send', false, $context);
+        git_async_schedule('serverchan', (int) $comment_id, array('comment_id' => (int) $comment_id));
     }
     add_action('comment_post', 'sc_send', 19, 2);
 }
@@ -271,19 +198,8 @@ function custom_login_head() {
     } else {
         $imgurl = get_transient('Bing_img');
         if (false === $imgurl || !is_string($imgurl) || $imgurl === '') {
-            $imgurl = '';
-            $response = curl_post('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1', '', '', 5);
-            if (is_array($response) && empty($response['code']) && isset($response['data']) && is_string($response['data'])) {
-                $arr = json_decode($response['data']);
-                if (isset($arr->images[0]->url) && is_string($arr->images[0]->url)) {
-                    $imgurl = 'https://cn.bing.com' . $arr->images[0]->url;
-                }
-            }
-            if ($imgurl !== '') {
-                set_transient('Bing_img', $imgurl, 60 * 60 * 24);
-            } else {
-                $imgurl = GIT_URL . '/assets/img/header.jpg';
-            }
+            $imgurl = GIT_URL . '/assets/img/header.jpg';
+            git_async_schedule('bing_bg', 'bing');
         }
     }
     if (defined('UM_DIR')) {

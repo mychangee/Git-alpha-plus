@@ -24,7 +24,7 @@ if ($tags_list) {
 	}
 }
 ?>
-<div class="load-more-wrapper loaded" style=""><a href="<?php echo get_permalink(git_page_id('tags'));?>" class="load-more">查看更多</a></div>
+<div class="load-more-wrapper loaded" style=""><a href="<?php echo esc_url(git_page_url('tags'));?>" class="load-more">查看更多</a></div>
  </div>
 </div>
 <?php get_footer(); ?>

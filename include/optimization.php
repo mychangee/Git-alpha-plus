@@ -189,9 +189,13 @@ add_filter('login_headertext', 'lht');
 
 //固化插入图片选项
 function git_attachment_display_settings() {
+    if (get_option('git_attachment_defaults_version') === '1') {
+        return;
+    }
     update_option('image_default_align', 'center'); //居中显示
     update_option('image_default_link_type', 'file'); //连接到媒体文件本身
     update_option('image_default_size', 'full'); //完整尺寸
+    update_option('git_attachment_defaults_version', '1', true);
 }
 add_action('after_setup_theme', 'git_attachment_display_settings');
 
@@ -233,6 +237,17 @@ if (git_get_option('git_auto_kg')) {
 }
 
 //小工具缓存
+function git_widget_cache_version() {
+    return (string) get_option('git_widget_cache_version', '1');
+}
+function git_bump_widget_cache_version() {
+    $version = (int) get_option('git_widget_cache_version', 1);
+    update_option('git_widget_cache_version', (string) ($version + 1), false);
+}
+add_action('save_post', 'git_bump_widget_cache_version');
+add_action('comment_post', 'git_bump_widget_cache_version');
+add_action('wp_set_comment_status', 'git_bump_widget_cache_version');
+
 class GIT_Widget_cache {
     public $cache_time = 18000;
     /*
@@ -259,7 +274,8 @@ class GIT_Widget_cache {
     function get_widget_key($i, $a) {
         return 'WC-' . md5(serialize(array(
             $i,
-            $a
+            $a,
+            git_widget_cache_version()
         )));
     }
     function _cache_widget_output($instance, $widget, $args) {
