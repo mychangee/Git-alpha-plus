@@ -33,13 +33,13 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
   - [ ] PR0 is first. PR0 branches from `main`.
   - [ ] PR1 branches from `main` after PR0 merges.
   - [ ] PR2 branches from `main` after PR1 merges.
-  - [ ] PR3 branches from PR2 branch after PR2 reaches code-ready.
+  - [ ] PR3 branches from `main` after PR2 merges.
   - [ ] PR4 branches from PR3 branch after PR3 reaches code-ready.
   - [ ] PR5 branches from PR4 branch after PR4 reaches code-ready.
 - [ ] Hold the file boundaries. PR0 touches only `tests/docker-compose.yml`, `tests/setup-wp.sh`, `tests/seed.php`, `tests/smoke.sh`, `tests/mu-plugins/**`, `.github/workflows/**`, and `docs/execution-log.md`.
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
-- [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
+- [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
 - [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, and `tests/test-hardening.php`.
 - [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
 - [ ] Hold the review gate. PR1, PR2, PR3, and PR4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
@@ -294,9 +294,9 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Rebased onto its base branch after the verdict, patch-id unchanged.
 - [ ] Owner stacks PR2 on `main`, with PR3 through PR5 stacked above it and landed bottom-up into `main`.
 
-## 重做微信登录令牌与账号绑定 (PR3)
+## 重做微信登录为公众号消息验证码登录 (PR3)
 
-**Depends on.** PR2.
+**Depends on.** `main` after PR2 merges.
 
 **Files.**
 
@@ -304,6 +304,8 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Edit `functions.php`.
 - [ ] Edit `pages/weauth.php`.
 - [ ] Edit `include/avatar.php`.
+- [ ] Edit `admin/options-config.php`.
+- [ ] Edit `tests/setup-wp.sh`.
 - [ ] Create `docs/weauth-protocol-findings.md`.
 - [ ] Create `tests/fixtures/weauth-callback.json`.
 - [ ] Create `tests/seed-weauth.php`.
@@ -311,60 +313,58 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Build.**
 
-- [ ] Before changing login behavior, confirm a public HTTPS test site or operator-approved tunnel and a real WeChat test account are available. The operator approved a local Docker plus temporary HTTPS tunnel setup and can provide a WeChat test account later, but deferred the scan on 2026-12-28. If the operator has not scheduled the scan when PR3 starts, stop PR3 at this box and continue only PR0 through PR2. `https://www.mychangee.com` was reachable with WordPress 8.2.23 and an active Git-alpha theme, but it is a live site with a certificate expiring 2026-12-31, so use a staging clone or subdomain unless the operator approves a production diagnostic window. Record any blocker in `docs/weauth-protocol-findings.md` and stop for the operator.
-- [ ] Install `cloudflared` into `/home/opencode/.local/bin` if missing, start the local Docker stack, expose port `8080` through a temporary HTTPS tunnel, update the test site `home` and `siteurl` to the tunnel URL, and stop the tunnel after capture.
-- [ ] Add staging-only logging in `weauth_oauth_init()` and `get_weauth_qr()` that records request method, query keys, post keys, referer, user agent, remote address, and QR response keys without cookies, secrets, or real openid values.
-- [ ] Run two real WeChat scans against the public HTTPS test site, replay a valid callback, alter the `user` JSON, alter `sk`, and retry an expired QR code. Record the redacted observed protocol, signature fields, source address, and replay result in `docs/weauth-protocol-findings.md`, save a redacted fixture to `tests/fixtures/weauth-callback.json`, then remove the temporary logging before commit.
-- [ ] Stub the external QR endpoint through `pre_http_request` for automated live lanes while keeping real service calls only for the protocol capture.
-- [ ] Branch the callback implementation on the recorded finding. When signed callback fields exist, verify signature, timestamp, and nonce. When no signature exists, record the unsigned callback as a blocking risk, fail closed on auto-login and auto-registration, and stop for the operator decision on replacing the provider.
-- [ ] Add `tests/seed-weauth.php` to create the `weauth` page, enable the WeAuth options, and configure a deterministic callback fixture for stubbed live lanes.
-- [ ] Apply the PHP 8 fixes inside PR3-owned files, covering the `include/avatar.php` parameter order and `simple_local_avatar` shape, the `baidu_record($post_id = null)` signature, and the `is_array($result)` guard before `array_key_exists` in `include/server.php`.
-- [ ] Generate WeAuth tokens with `bin2hex(random_bytes(16))` and store transient keys as `git_weauth_` plus a hash of the token with a 300 second TTL.
-- [ ] Replace synchronous `file_get_contents` in `get_weauth_qr` with `wp_remote_get` using a five second timeout and an explicit error return.
-- [ ] Validate the callback token against the transient before parsing `user` with `json_decode`, require non-empty `openid` and `nickName`, reject malformed JSON, and reject blank `openid` values.
-- [ ] Fix the `meta_key ` spacing in the `get_users` query, create a unique username from the openid hash, and validate the avatar URL as https before saving it. No duplicate `wx_openid` migration is needed because the operator confirmed the database has no duplicates.
-- [ ] Store the authenticated user id in a one-time transient keyed by the token and delete the token transient after a successful login.
-- [ ] Remove the direct `email` update from `weauth_oauth_login()` and require a valid one-time ticket bound to the same browser session before setting the auth cookie.
-- [ ] Add a `weauth_bind_email_request` endpoint that requires a logged-in user and nonce, validates the submitted email, rejects an email owned by another account, applies per-user and per-IP rate limits, stores a hashed random token with a 30 minute expiry, and sends a verification link to the submitted address without changing `user_email`.
-- [ ] Add a `weauth_bind_email_confirm` endpoint that validates the hashed token, expiry, and user id with `hash_equals`, rechecks email ownership, updates `user_email` with `wp_update_user()`, sets `git_email_verified` to 1, and deletes the pending token after one successful use.
-- [ ] Move the optional binding prompt after the WordPress login completes, remove the `bind` cookie as the source of truth, use `git_email_verified` for the prompt state, and keep the `以后再说` path working without blocking login.
-- [ ] Normalize `simple_local_avatar` to always store an array with a `full` key and update `include/avatar.php` to handle both old string and new array data.
-- [ ] Change `weauth_check` to return only a status value and never echo the login token.
-- [ ] Update `pages/weauth.php` to send the nonce and ticket expected by the revised AJAX handlers, remove direct token echoing, and show verification-pending, sent, and error states for email binding.
+- [ ] Before changing login behavior, confirm a WeChat test account or personal subscription account is available with a server Token that the operator can configure, plus a public HTTPS callback URL through an operator-approved tunnel. The personal subscription account lacks the parameterized QR permission, so the supported flow is the message-code login flow. If the operator has not scheduled the scan, stop PR3 and record the blocker in `docs/weauth-protocol-findings.md`. Install `cloudflared` into `/home/opencode/.local/bin` if missing, start the local Docker stack, expose port `8080`, update the test site `home` and `siteurl` to the tunnel URL, and restore both after capture. Use an operator-approved fallback HTTPS tunnel when quick tunnel provisioning is rate-limited. The live `www.mychangee.com` certificate is not a substitute for the local PR3 logging build.
+- [ ] Add staging-only logging in the WeChat callback handler and login-session creation path that records the request method, query keys, post keys, referer, user agent, remote address, XML field names, and signature verification result without cookies, secrets, or real openid values. Run the real WeChat server URL verification GET and two real text-message callbacks through a test account, replay a valid signed callback, change the signature, change XML fields, send a stale timestamp, and repeat a message with the same `MsgId`. Record the observed protocol, source addresses, signature status, plaintext mode behavior, and replay result in `docs/weauth-protocol-findings.md`, save a redacted fixture to `tests/fixtures/weauth-callback.json`, and remove the temporary logging before commit.
+- [ ] Replace the WeAuth provider path in `include/server.php` with a self-hosted WeChat official-account callback for personal subscription accounts and test accounts. Remove the `wa.isdot.net` QR fetch, the 3-character `sk` token, the GET `user` and `sk` callback branch, and the old transient key scheme. Do not call external WeChat APIs for the login flow; passive XML replies and message events are sufficient.
+- [ ] Register the callback URL at `/weauth-callback/` and process it before template rendering. Verify the WeChat `signature`, `timestamp`, and `nonce` with the configured server Token using sorted SHA1 and `hash_equals()`, reject missing or invalid values, reject timestamp skew over 300 seconds, rate-limit invalid callbacks by IP, and answer the GET verification request with the raw `echostr` only after signature verification succeeds. Deduplicate `MsgId` values with a transient replay cache.
+- [ ] Parse callback POST XML with `LIBXML_NONET`, reject malformed or missing XML, require `MsgType` equal to `text`, require a non-empty `FromUserName` openid, normalize the `Content` login code, and ignore other events or messages without changing state. On a valid code match, bind the openid to the pending login session, mark that session verified, consume the code, and reply with a passive success XML response within the WeChat five-second limit.
+- [ ] Add a theme option `git_weauth_mp_token` of type `password` in `admin/options-config.php` for the official-account server Token and reuse the existing `git_mp_qr` option for the static official-account QR image. Show an admin notice when WeAuth is enabled but the QR image or Token is missing. Do not store AppID or AppSecret in the theme because the login flow does not call WeChat APIs.
+- [ ] Replace the login page state with a server-created login session. Generate a 32-hex browser ticket stored in an HttpOnly SameSite Lax cookie, store its hash in a transient with a 300-second TTL, and generate an 8-character uppercase alphanumeric one-time code with at least 40 bits of entropy mapped to the session hash. On page load or explicit refresh, replace the old session and code, rate-limit session creation by IP, and render the static `git_mp_qr` image with the current code. Never read a code or user id from request data as login truth.
+- [ ] Change `weauth_check` to require the session cookie and request nonce, return only status `0` or `1`, and never echo the login ticket, code, openid, or user id. Change `weauth_oauth_login` to require the one-time browser ticket cookie plus request nonce, validate the verified pending session, consume the session once, and set the WordPress auth cookie only after that check. Do not accept an `email` parameter in `weauth_oauth_login`.
+- [ ] Replace the WeAuth account lookup and creation logic. Fix the `meta_key` query spacing, look up users by exact `wx_openid` meta, create a unique username from a hash of the openid, check `wp_insert_user()` for errors before writing user meta, and store the message sender openid. Because official-account message events do not provide nickname or avatar, use a generated display name and default avatar instead of trying to save WeChat nickname or avatar values.
+- [ ] Remove the old avatar mutation from the WeChat login path. Normalize `simple_local_avatar` to always store an array with a `full` key, and update `include/avatar.php` to handle both legacy string values and the normalized array. Apply the PR3-owned PHP 8 fixes in `include/avatar.php` and `include/server.php`, covering the `get_avatar` parameter order, `baidu_record($post_id = null)` signature, and the `is_array($result)` guard before `array_key_exists`.
+- [ ] Add `weauth_bind_email_request` as a logged-in AJAX endpoint that requires a nonce, validates and sanitizes the submitted email, rejects an email already owned by another account, applies per-user and per-IP rate limits, stores a hashed random 32-byte token with a 30-minute expiry, and sends a verification link to the submitted address without changing `user_email`.
+- [ ] Add `weauth_bind_email_confirm` as an explicit confirmation handler on the WeAuth page. It validates the user id, hashed token, and expiry with `hash_equals()`, rechecks email ownership, updates `user_email` with `wp_update_user()`, sets `git_email_verified` to `1`, and deletes the pending token after one successful use. Accept confirmation from the email link in any browser session, redirect to the WeAuth page with a stable result state, and leave the old email and token unchanged for expired, invalid, or reused links.
+- [ ] Move the optional email binding prompt after WordPress login completes. Use `git_email_verified` as the prompt source of truth, remove the client-readable `bind` cookie as login state, keep the `以后再说` path working without blocking login, and show pending, sent, verified, and error states in `pages/weauth.php`.
+- [ ] Update `pages/weauth.php` to display the static official-account QR image and generated login code, poll `weauth_check` with the session cookie and nonce, call `weauth_oauth_login` with the nonce after the poll reports ready, and remove all token echoing and `console.log` token output. Send binding requests through the new nonce-protected endpoint and render verification-pending, sent, and error states.
+- [ ] Update `tests/seed-weauth.php` to create the `weauth` page with `_wp_page_template` set to `pages/weauth.php`, enable `git_weauth_oauth`, disable forced login, set `git_weauth_mp_token` to a deterministic test Token, configure a deterministic static QR fixture in `git_mp_qr`, load deterministic callback values from `tests/fixtures/weauth-callback.json`, and preserve existing theme options. Make the seed idempotent and avoid duplicating fixtures or overwriting existing users or orders.
+- [ ] Update `tests/setup-wp.sh` to run `tests/seed-weauth.php` after the base seed and payment seed. Keep the existing setup log contract.
+- [ ] Remove the old `bind_email_check`, old `weauth_qr_gen`, old `get_weauth_qr`, and old WeAuth page JS paths that depend on the dead third-party service. Keep the `git_weauth_oauth` login button and forced-login redirect behavior working with the new page.
 
 **You see.**
 
-- [ ] `docs/weauth-protocol-findings.md` contains the observed callback method, parameters, source, signature status, and replay result from the public HTTPS test site.
-- [ ] When the callback is unsigned, auto-login and auto-registration stay disabled and no auth cookie is issued from the callback path.
-- [ ] A generated QR token is 32 hex characters and expires after the configured TTL.
-- [ ] A forged callback token and a tampered `user` JSON both fail to create a user or set an auth cookie.
-- [ ] A second login with the same openid reuses the existing account instead of creating a duplicate row.
+- [ ] `docs/weauth-protocol-findings.md` contains the observed official-account callback method, parameters, source addresses, signature status, plaintext mode behavior, and replay result from the public HTTPS test site or tunnel, with no real openid or secrets.
+- [ ] A generated login session uses a 32-hex browser ticket and an 8-character uppercase alphanumeric login code, both stored hashed with a 300-second TTL.
+- [ ] A forged signature, missing signature, stale timestamp, malformed XML, blank openid, wrong code, or replayed `MsgId` fails without creating or modifying a user and without setting an auth cookie.
+- [ ] A valid text-message callback for a new openid creates one WordPress user with `wx_openid`, a generated username, and a default avatar. A second login with the same openid reuses the same account.
+- [ ] A reused login ticket, wrong session cookie, or forged nonce fails to set an auth cookie.
 - [ ] Requesting email binding sends a verification mail while the stored `user_email` remains unchanged until the link is clicked.
-- [ ] Clicking a valid verification link updates `user_email`, sets `git_email_verified` to 1, and removes the pending token. An expired or reused link leaves both unchanged.
+- [ ] Clicking a valid verification link updates `user_email`, sets `git_email_verified` to `1`, and removes the pending token. An expired, invalid, or reused link leaves both unchanged and keeps the verified email.
+- [ ] The old third-party WeAuth callback no longer authenticates from GET `user` and `sk` values, and no client-set `bind` cookie controls the binding prompt.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-weauth.php` and run `wp eval-file tests/test-weauth.php`. Assert token length and entropy shape, transient key consistency, malformed JSON rejection, the signed or unsigned callback fixture in `tests/fixtures/weauth-callback.json`, openid lookup reuse, one-time ticket deletion, pending email token expiry, valid confirmation, duplicate email rejection, reused confirmation rejection, and binding request rate limits.
+- [ ] Add `tests/test-weauth.php` and run `wp eval-file tests/test-weauth.php`. Assert ticket and code shape and entropy, transient hash key consistency, GET and POST signature verification, missing and invalid signature rejection, stale timestamp rejection, malformed XML rejection, blank openid rejection, the signed callback fixture in `tests/fixtures/weauth-callback.json`, `MsgId` replay rejection, one-time code consumption, openid lookup reuse, one-time ticket deletion and wrong-session rejection, pending email token expiry, valid confirmation, duplicate email rejection, reused confirmation rejection, binding request rate limits, old WeAuth GET-callback rejection, and seed option merge preservation. Clean up test users, user meta, and transients so PR3 live lanes keep their seeded state.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
-- [ ] Lane 1. Regression lane against trunk. Open the WeAuth page and request a QR code at trunk and head. Save `pr3-regression-qr.png`. Pass when both pages render a QR image and return the same shaped key.
-- [ ] Lane 2. Request a new QR code and poll before scanning. Save `pr3-token-poll.png`. Pass when the token is at least 32 characters and the poll body is `0` or `1` only.
-- [ ] Lane 3. Submit a forged callback with an unknown `sk` and a tampered `user` JSON. Save `pr3-forged-callback.png`. Pass when no user is created or modified and no auth cookie is set.
-- [ ] Lane 4. Complete a valid WeChat callback for a new openid. Save `pr3-first-login.png`. Pass when one new user is created and the profile shows the avatar.
-- [ ] Lane 5. Complete a second valid callback for the same openid. Save `pr3-second-login.png`. Pass when the user list shows one user for that openid.
-- [ ] Lane 6. Call `weauth_oauth_login` with a reused login ticket. Save `pr3-reused-ticket.png`. Pass when the second call returns no auth cookie.
-- [ ] Lane 7. Logged-in user requests email binding with a new address. Save `pr3-bind-request.png`. Pass when the mail log contains a verification link to that address and `user_email` is still unchanged.
-- [ ] Lane 8. Click the valid verification link from the mail log. Save `pr3-email-verified.png`. Pass when `user_email` matches the new address, `git_email_verified` is 1, and the pending token is gone.
+- [ ] Lane 1. Regression lane against trunk. Open the WeAuth page at trunk and head. Save `pr3-regression-login.png`. Pass when both pages return HTTP 200 without a fatal error, trunk still renders the legacy login entry, and head renders the static official-account QR image and a generated login code.
+- [ ] Lane 2. Request a new login session at head and poll `weauth_check` before any callback. Save `pr3-token-poll.png`. Pass when the displayed code is 8 uppercase alphanumeric characters and the poll body is `0` or `1` only.
+- [ ] Lane 3. Submit forged callbacks with an unknown signature and with tampered XML against a pending session. Save `pr3-forged-callback.png`. Pass when no user is created or modified, no auth cookie is set, and the pending session stays pending.
+- [ ] Lane 4. Complete a valid signed text-message callback for a new openid using the current code, poll until ready, and finish `weauth_oauth_login`. Save `pr3-first-login.png`. Pass when one new user is created with `wx_openid`, the generated username, and the default avatar, and the browser is logged in.
+- [ ] Lane 5. Complete a second valid signed callback for the same openid using a new login session. Save `pr3-second-login.png`. Pass when the user list shows one user for that openid and the second login reuses the same account.
+- [ ] Lane 6. Call `weauth_oauth_login` again with a reused browser ticket and with a mismatched session cookie. Save `pr3-reused-ticket.png`. Pass when neither call returns an auth cookie or changes the logged-in user.
+- [ ] Lane 7. A logged-in user requests email binding with a new address. Save `pr3-bind-request.png`. Pass when the mail log contains a verification link to that address and `user_email` is still unchanged.
+- [ ] Lane 8. Click the valid verification link from the mail log. Save `pr3-email-verified.png`. Pass when `user_email` matches the new address, `git_email_verified` is `1`, and the pending token is gone.
 - [ ] Lane 9. Reuse the verification link and try an expired token. Save `pr3-email-reuse.png`. Pass when both attempts fail and `user_email` keeps its verified value.
-- [ ] Lane 10. Run the callback, poll, binding, and confirmation flows and inspect `debug.log`. Save `pr3-debug-log.png`. Pass when `debug.log` has zero `Undefined array key` lines from WeAuth paths.
+- [ ] Lane 10. Run the callback, poll, binding, and confirmation flows and inspect `debug.log`. Save `pr3-debug-log.png`. Pass when `debug.log` has zero `Undefined array key` lines from WeAuth paths and zero fatal errors.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. QR generation AJAX p95 response time, callback login completion time, and email bind request p95 response time.
-- [ ] Probe. Run ten QR requests, ten valid callbacks, and ten bind requests at trunk and head, interleaved, with the external QR endpoint and mail transport stubbed to a fixed delay.
-- [ ] Baseline. Record trunk p95 values first.
-- [ ] Rule. Fail when head QR p95 exceeds trunk by more than 200 milliseconds, callback completion exceeds five seconds, or bind request p95 exceeds two seconds.
+- [ ] Metric. Login page render p95 response time, signed callback response p95, and email bind request p95.
+- [ ] Probe. Run ten login page renders at trunk and head interleaved, ten signed text-message callbacks at head, and ten email bind requests at head, with the test mail capture enabled and no external WeChat API calls.
+- [ ] Baseline. Record trunk login page render p95 first and record the local mail capture baseline.
+- [ ] Rule. Fail when head login page render p95 exceeds trunk p95 by more than 200 milliseconds, callback completion exceeds five seconds, or email bind request p95 exceeds two seconds. Fail when duplicate callbacks consume a code or create more than one login session result.
 
 **Review gate.** The operator reviews before merge.
 
@@ -376,8 +376,8 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 - [ ] Root clean verdict at the exact head SHA.
 - [ ] Bugbot triage done.
-- [ ] Rebased onto the PR2 branch after the verdict, patch-id unchanged.
-- [ ] Owner stacks PR3 on PR2.
+- [ ] Rebased onto `main` after the verdict, patch-id unchanged.
+- [ ] Owner opens PR3 against `main`.
 
 ## 修复账号输入边界、PHP 8 警告与 SQL 拼接 (PR4)
 
