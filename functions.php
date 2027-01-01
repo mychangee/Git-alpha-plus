@@ -2035,17 +2035,82 @@ function git_async_get_state($job, $object_id) {
 function git_async_claim_lock($event_key, $state) {
     global $wpdb;
     $lock_name = git_async_option_name('git_async_lock_', $event_key);
+    $lock_value = maybe_serialize(array('event_key' => $event_key, 'created' => time()));
     $inserted = $wpdb->query($wpdb->prepare(
         "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
         $lock_name,
-        maybe_serialize(array('event_key' => $event_key, 'created' => time()))
+        $lock_value
     ));
+    if (!$inserted) {
+        $existing = $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+            $lock_name
+        ));
+        if ($existing) {
+            $data = maybe_unserialize($existing);
+            $created = (is_array($data) && isset($data['created'])) ? (int) $data['created'] : 0;
+            if ($created > 0 && (time() - $created) > 15 * MINUTE_IN_SECONDS) {
+                $deleted = $wpdb->query($wpdb->prepare(
+                    "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+                    $lock_name,
+                    $existing
+                ));
+                if ($deleted) {
+                    $inserted = $wpdb->query($wpdb->prepare(
+                        "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+                        $lock_name,
+                        $lock_value
+                    ));
+                }
+            }
+        }
+    }
     if (!$inserted) {
         return false;
     }
     update_option(git_async_option_name('git_async_state_', $event_key), $state, false);
     return true;
 }
+
+function git_async_earliest_pending_event() {
+    $cron = _get_cron_array();
+    if (!is_array($cron)) {
+        return 0;
+    }
+    $earliest = 0;
+    foreach ($cron as $timestamp => $hooks) {
+        if (!is_array($hooks)) {
+            continue;
+        }
+        if (isset($hooks['git_async_dispatch']) || isset($hooks['git_theme_update_cron'])) {
+            $timestamp = (int) $timestamp;
+            if ($earliest === 0 || $timestamp < $earliest) {
+                $earliest = $timestamp;
+            }
+        }
+    }
+    return $earliest;
+}
+
+function git_async_record_cron_run() {
+    update_option('git_async_last_cron_run', time(), false);
+}
+
+function git_async_cron_health_notice() {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $earliest = git_async_earliest_pending_event();
+    if (!$earliest || $earliest > time() - 15 * MINUTE_IN_SECONDS) {
+        return;
+    }
+    $last_run = (int) get_option('git_async_last_cron_run', 0);
+    if ($last_run >= $earliest) {
+        return;
+    }
+    echo '<div class="notice notice-warning"><p>检测到异步任务已逾期。请启用 WP-Cron loopback，或配置系统 cron 定时执行 <code>wp cron event run --due-now</code>。</p></div>';
+}
+add_action('admin_notices', 'git_async_cron_health_notice');
 
 function git_async_release_lock($event_key) {
     global $wpdb;
@@ -2085,6 +2150,7 @@ function git_async_dispatch($job, $object_id, $args = array()) {
     if (!is_array($args)) {
         $args = array();
     }
+    git_async_record_cron_run();
     $event_key = git_async_event_key($job, $object_id);
     $state_key = git_async_option_name('git_async_state_', $event_key);
     $state = get_option($state_key, null);
@@ -2268,19 +2334,54 @@ function git_external_link_transient_key($url) {
     return 'git_extlink_' . md5((string) $url);
 }
 
-function git_parse_external_link_meta($html) {
-    $title = '我是标题我是标题我是标题我是标题我是标题我是标题我是标题';
+function git_parse_external_link_meta($html, $charset = '') {
+    $html = (string) $html;
+    $fallback_title = '我是标题我是标题我是标题我是标题我是标题我是标题我是标题';
+    $title = '';
     $description = '';
-    if (preg_match('!<title[^>]*>(.*?)</title>!is', (string) $html, $matches)) {
-        $parsed = trim(html_entity_decode(strip_tags($matches[1]), ENT_QUOTES, 'UTF-8'));
-        if ($parsed !== '') {
-            $title = $parsed;
+    $encoding = strtoupper(trim((string) $charset));
+    if ($encoding === '' && preg_match('/<meta[^>]+charset=["\']?\s*([a-zA-Z0-9_\-]+)/i', $html, $charset_match)) {
+        $encoding = strtoupper($charset_match[1]);
+    }
+    if ($encoding !== '' && !in_array($encoding, array('UTF-8', 'UTF8'), true) && function_exists('mb_convert_encoding')) {
+        $converted = @mb_convert_encoding($html, 'UTF-8', $encoding);
+        if (is_string($converted) && $converted !== '') {
+            $html = $converted;
         }
     }
-    if (preg_match("/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"'](.*?)[\"']/is", (string) $html, $matches)) {
-        $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
-    } elseif (preg_match("/<meta[^>]+content=[\"'](.*?)[\"'][^>]+name=[\"']description[\"']/is", (string) $html, $matches)) {
-        $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
+    if (class_exists('DOMDocument')) {
+        $previous = libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        $loaded = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if ($loaded) {
+            $title_nodes = $dom->getElementsByTagName('title');
+            if ($title_nodes->length > 0) {
+                $title = trim($title_nodes->item(0)->textContent);
+            }
+            foreach ($dom->getElementsByTagName('meta') as $meta) {
+                if (strtolower(trim($meta->getAttribute('name'))) === 'description') {
+                    $description = trim($meta->getAttribute('content'));
+                    if ($description !== '') {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if ($title === '' && preg_match('!<title[^>]*>(.*?)</title>!is', $html, $matches)) {
+        $title = trim(html_entity_decode(strip_tags($matches[1]), ENT_QUOTES, 'UTF-8'));
+    }
+    if ($description === '') {
+        if (preg_match("/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"'](.*?)[\"']/is", $html, $matches)) {
+            $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
+        } elseif (preg_match("/<meta[^>]+content=[\"'](.*?)[\"'][^>]+name=[\"']description[\"']/is", $html, $matches)) {
+            $description = trim(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'));
+        }
+    }
+    if ($title === '') {
+        $title = $fallback_title;
     }
     return array('title' => $title, 'description' => $description);
 }
@@ -2310,7 +2411,12 @@ function git_async_run_external_link($object_id, $args) {
     if ($error) {
         return $error;
     }
-    $meta = git_parse_external_link_meta(wp_remote_retrieve_body($response));
+    $charset = '';
+    $content_type = wp_remote_retrieve_header($response, 'content-type');
+    if (is_string($content_type) && preg_match('/charset\s*=\s*([^\s;]+)/i', $content_type, $charset_match)) {
+        $charset = trim($charset_match[1], "\"'\t\n\r\0\x0B");
+    }
+    $meta = git_parse_external_link_meta(wp_remote_retrieve_body($response), $charset);
     $meta['fetched_at'] = time();
     set_transient(git_external_link_transient_key($url), $meta, 12 * HOUR_IN_SECONDS);
     return true;
@@ -2328,6 +2434,7 @@ function git_theme_update_checker() {
 }
 
 function git_run_theme_update_check() {
+    git_async_record_cron_run();
     $checker = git_theme_update_checker();
     if ($checker) {
         $checker->checkForUpdates();

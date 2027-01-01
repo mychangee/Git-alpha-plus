@@ -127,7 +127,6 @@ try {
 
     // Failed job records retry metadata and schedules a retry.
     $retry_pid = $temp_post_ids[0];
-    $retry_post = get_post($retry_pid);
     wp_update_post(array('ID' => $retry_pid, 'post_status' => 'publish'));
     git_perf_clear_job('baidu_submit', $retry_pid, array());
     delete_post_meta($retry_pid, 'git_baidu_submit');
@@ -140,7 +139,39 @@ try {
     $retry_state = git_async_get_state('baidu_submit', $retry_pid);
     git_perf_assert(is_array($retry_state) && $retry_state['attempts'] === 1 && $retry_state['last_error'] !== '' && $retry_state['next_retry'] > time(), 'failed async job records retry metadata');
     git_perf_assert(count(git_perf_scheduled_events('baidu_submit', $retry_pid, array())) === 1, 'failed async job schedules one retry event');
+    for ($attempt = 2; $attempt <= 4; $attempt++) {
+        wp_clear_scheduled_hook('git_async_dispatch', array('baidu_submit', $retry_pid, array()));
+        git_async_dispatch('baidu_submit', $retry_pid, array());
+    }
+    $final_state = git_async_get_state('baidu_submit', $retry_pid);
+    git_perf_assert(is_array($final_state) && $final_state['attempts'] === 4 && $final_state['status'] === 'failed', 'failed async job marks final failure after three retries');
+    git_perf_assert(count(git_perf_scheduled_events('baidu_submit', $retry_pid, array())) === 0, 'failed async job does not schedule after final retry');
+    global $wpdb;
+    $final_lock_name = git_async_option_name('git_async_lock_', git_async_event_key('baidu_submit', $retry_pid));
+    $final_lock_row = $wpdb->get_var($wpdb->prepare("SELECT option_name FROM {$wpdb->options} WHERE option_name = %s", $final_lock_name));
+    git_perf_assert($final_lock_row === null, 'final failure releases async lock');
     git_perf_clear_job('baidu_submit', $retry_pid, array());
+    delete_post_meta($retry_pid, 'git_baidu_submit');
+
+    // Stale lock is reclaimed when no event exists.
+    $stale_url = 'http://example.test/external-link-stale';
+    $stale_oid = substr(hash('sha256', $stale_url), 0, 32);
+    $stale_key = git_async_event_key('external_link', $stale_oid);
+    $stale_lock_name = git_async_option_name('git_async_lock_', $stale_key);
+    wp_unschedule_hook('git_async_dispatch');
+    delete_option(git_async_option_name('git_async_state_', $stale_key));
+    $wpdb->query($wpdb->prepare(
+        "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+        $stale_lock_name,
+        maybe_serialize(array('event_key' => $stale_key, 'created' => time() - 16 * MINUTE_IN_SECONDS))
+    ));
+    $stale_scheduled = git_async_schedule('external_link', $stale_oid, array('url' => $stale_url));
+    git_perf_assert($stale_scheduled === true, 'stale async lock is reclaimed');
+    $stale_state = git_async_get_state('external_link', $stale_oid);
+    $stale_created = is_array($stale_state) && isset($stale_state['created']) ? (int) $stale_state['created'] : 0;
+    git_perf_assert($stale_created >= time() - 5, 'stale lock replacement records fresh timestamp');
+    git_perf_clear_job('external_link', $stale_oid, array('url' => $stale_url));
+    delete_transient(git_external_link_transient_key($stale_url));
 
     // Author count cache keys differ by email and SQL is prepared.
     wp_cache_flush();
@@ -233,6 +264,19 @@ try {
     git_perf_assert($log_count_before === $log_count_after, 'external shortcode render performs no HTTP');
     delete_transient($external_key);
     git_perf_clear_job('external_link', $external_oid, array('url' => $external_url));
+
+    // External metadata parser handles attribute order, entities, single quotes, charset, and empty input.
+    $parsed_meta = git_parse_external_link_meta("<html><head><meta content='Desc &amp; more' name='description'><title>Title &amp; X</title></head></html>");
+    git_perf_assert($parsed_meta['title'] === 'Title & X' && $parsed_meta['description'] === 'Desc & more', 'external parser handles reversed meta attributes and entities');
+    $parsed_single = git_parse_external_link_meta("<title>Single &quot;Quote&quot;</title><meta name='description' content='Single desc'>");
+    git_perf_assert($parsed_single['title'] === 'Single "Quote"' && $parsed_single['description'] === 'Single desc', 'external parser handles single quotes');
+    $parsed_empty = git_parse_external_link_meta('');
+    git_perf_assert(strpos($parsed_empty['title'], '我是标题') === 0 && $parsed_empty['description'] === '', 'external parser returns neutral fallback for empty input');
+    if (function_exists('mb_convert_encoding')) {
+        $gbk_html = mb_convert_encoding('<html><head><meta charset="gbk"><title>中文标题</title><meta name="description" content="中文描述"></head></html>', 'GBK', 'UTF-8');
+        $parsed_gbk = git_parse_external_link_meta($gbk_html, 'gbk');
+        git_perf_assert($parsed_gbk['title'] === '中文标题' && $parsed_gbk['description'] === '中文描述', 'external parser converts declared charset to UTF-8');
+    }
 
     // Bing background cache miss schedules one event, invalid response preserves cache, valid response updates cache.
     $GLOBALS['git_async_cleanup_bing'] = true;
@@ -368,6 +412,7 @@ try {
     delete_option('git_force_theme_update_check');
     delete_option('git_theme_update_last_check');
     delete_option('external_theme_updates-Git-alpha');
+    delete_option('git_async_last_cron_run');
     delete_transient('Bing_img');
     delete_transient('author_count_' . md5('pr5_alpha@example.com'));
     delete_transient('author_count_' . md5('pr5_beta@example.com'));

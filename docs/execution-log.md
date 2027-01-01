@@ -195,3 +195,19 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - Admin users list queries: head default `45`, head search `42`, constant within screen overhead; grouped points/comments queries present; trunk default baseline `79`.
   - External theme script/style requests: head `0`, trunk `10`.
 - Local harness changes: `DISABLE_WP_CRON=true` set in setup for deterministic due-now lanes; `tests/seed-performance.php` idempotently creates 20 users (18 subscribers plus 2 authors), posts, comments, points, sidebar widget cache, options, and inactive shared stub definitions; temporary trunk reference `/tmp/pr5-trunk-theme` and container `git-alpha-pr5-trunk` were used for comparison and removed after verification.
+
+### PR5 follow-up fixes after review
+
+- Async reliability: `git_async_claim_lock()` now reclaims locks older than 15 minutes with an atomic compare-delete and reinsert. `git_async_dispatch()` and `git_run_theme_update_check()` update `git_async_last_cron_run`, and `admin_notices` warns when due async events are older than 15 minutes without a recorded cron run.
+- Production loopback check: temporarily setting `DISABLE_WP_CRON=false` and listening on localhost:8080 inside the test container, publish returned `201` in `1185.1 ms` and loopback cron completed both Weibo and Baidu metadata; comment returned `302` in `1081.3 ms` and loopback cron hit the ServerChan stub. The temporary Apache listener and constant change were restored; local harness remains `DISABLE_WP_CRON=true`.
+- Share script: local `assets/vendor/share/share.js` now handles Weibo, Qzone, QQ, Renren, WeChat copy/QR overlay, More menu, and local share click handling; no remote module loader remains. Manifest SHA-256 updated.
+- User list queries: admin request warm-up removes the one-time theme-update scheduling queries; final perf probe shows head default `43` and head search `43` queries, trunk default `80`.
+- External metadata parser: now uses `DOMDocument` with `LIBXML_NONET`, detects meta charset, converts non-UTF-8 via `mb_convert_encoding`, and falls back to regex. Unit tests cover reversed attributes, single quotes, entities, empty input, and GBK.
+- Async tests: added final failure after three retries with lock release and stale-lock reclaim assertions in `tests/test-performance.php`.
+- Comment flood filters in `tests/mu-plugins/test-capture.php` are now enabled only when `git_perf_probe_active` is `1`; the perf probe sets and clears that option.
+- Trunk perf container is launched with local host mappings for `sc.ftqq.com`, `api.weibo.com`, `example.test`, `u.gitcafe.net`, and `cn.bing.com`, preventing real outbound requests from legacy `file_get_contents()` code.
+- Avatar decision: `git_avatar_qn` keeps `cdn.v2ex.com` as the documented avatar-service exception; theme JS/CSS external requests remain zero. Random avatar image identity remains a documented resource-origin change.
+- Final rerun:
+  - `bash tests/smoke.sh --lint` exit `0`; `bash tests/smoke.sh` -> `smoke: ok (warnings=0)`; `test-performance`, `test-hardening`, `test-weauth`, `test-payments` all `ok`.
+  - All 10 lanes passed again; latest lane 2 publish `212.8 ms`, render `212.1 ms`; lane 3 comment `137.6 ms`; lane 4 themes `460.6 ms`; lane 5 `43`/`44` queries; lane 7 head external `0` / trunk `5`; lane 10 login `45.9 ms`, `warnings=0`, `fatals=0`, `undefined=0`.
+  - Latest perf probe (`/tmp/swarm-pr5/perf.json`): single TTFB p95 trunk `43.2 ms`, head `46.19 ms`, ratio `1.069`; comment head p95 `114.43 ms`, max `1132.4 ms`; users list queries `43` vs `43` (constant), trunk `80`; external theme script/style requests head `0`, trunk `5`.

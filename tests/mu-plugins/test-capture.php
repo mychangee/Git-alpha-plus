@@ -96,5 +96,7 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     return $pre;
 }, 10, 3);
 
-add_filter('comment_flood_filter', '__return_false');
-add_filter('duplicate_comment_id', '__return_false');
+if (get_option('git_perf_probe_active') === '1') {
+    add_filter('comment_flood_filter', '__return_false');
+    add_filter('duplicate_comment_id', '__return_false');
+}
