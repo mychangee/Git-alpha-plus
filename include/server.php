@@ -106,8 +106,7 @@ if (git_get_option('git_baidurecord_b') && function_exists('curl_init')) {
             return 1;
         }
     }
-    function baidu_record(){
-        global $wpdb;
+    function baidu_record($post_id = null){
         $post_id = null === $post_id ? get_the_ID() : $post_id;
         if (baidu_check(get_permalink($post_id), $post_id) == 1) {
             echo '<a target="_blank" title="点击查看" rel="external nofollow" href="http://www.baidu.com/s?wd=' . get_the_title() . '">已收录</a>';
@@ -181,7 +180,7 @@ if (git_get_option('git_sitemap_api')) {
             error_log('baidu_submit_result：'.$result['body']);
             $result = json_decode($result['body'], true);
         }
-        if (array_key_exists('success', $result)) {
+        if (is_array($result) && array_key_exists('success', $result)) {
             add_post_meta($post_ID, 'git_baidu_submit', 1, true);
         }
     }
@@ -299,73 +298,274 @@ wp_embed_unregister_handler('youku');
 
 ////////////////weauth//////////////
 
-function get_weauth_token(){
-    $strs = 'QWERTYUIOPASDFGHJKLZXCVBNM1234567890qwertyuiopasdfghjklzxcvbnm';
-    $sk   = substr(str_shuffle($strs), mt_rand(0, strlen($strs) - 11), 3); //3位
-    set_transient($sk . '-OK', 1, 60); //1分钟缓存  get_transient($sk.'OK') == 1
-    $key = $_SERVER['HTTP_HOST'] . '@' . $sk;
-    return $key;
+function git_weauth_code_hash($code) {
+    return hash_hmac('sha256', strtoupper((string) $code), wp_salt('auth'));
 }
 
-function get_weauth_qr(){
-  $qr64 = [];
-  $qr64['key'] = get_weauth_token();
-  $qr64['qrcode'] = json_decode(file_get_contents('https://wa.isdot.net/qrcode?str='.$qr64['key']),true)['qrcode'];
-  return $qr64;
+function git_weauth_normalize_code($content) {
+    $code = preg_replace('/[^A-Za-z0-9]/', '', (string) $content);
+    $code = strtoupper($code);
+    return strlen($code) === 8 ? $code : '';
 }
 
-function weauth_rewrite_rules($wp_rewrite){
-    if ($ps = get_option('permalink_structure')) {
-        $new_rules['^weauth'] = 'index.php?user=$matches[1]&sk=$matches[2]';
-        $wp_rewrite->rules = $new_rules + $wp_rewrite->rules;
+function git_weauth_session_cookie_name() {
+    return 'git_weauth_sid';
+}
+
+function git_weauth_set_session_cookie($ticket, $ttl = 300) {
+    setcookie(git_weauth_session_cookie_name(), $ticket, array(
+        'expires' => time() + (int) $ttl,
+        'path' => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ));
+}
+
+function git_weauth_clear_session_cookie() {
+    setcookie(git_weauth_session_cookie_name(), '', array(
+        'expires' => time() - 3600,
+        'path' => defined('COOKIEPATH') && COOKIEPATH ? COOKIEPATH : '/',
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ));
+}
+
+function git_weauth_current_session() {
+    $name = git_weauth_session_cookie_name();
+    if (empty($_COOKIE[$name]) || !is_string($_COOKIE[$name])) {
+        return null;
     }
-}
-add_action('generate_rewrite_rules', 'weauth_rewrite_rules');
-
-function weauth_oauth(){
-    $weauth_user = $_GET['user'];
-    $weauth_sk = esc_attr($_GET['sk']);
-    $weauth_res = get_transient($weauth_sk);
-    if (empty($weauth_res)) {
-        return;
+    $ticket = (string) $_COOKIE[$name];
+    if (!preg_match('/^[0-9a-f]{32}$/', $ticket)) {
+        return null;
     }
-    $weauth_user = stripslashes($weauth_user);
-    $weauth_user = json_decode($weauth_user, true);
-    $nickname = $weauth_user['nickName'];
-    $wxavatar = $weauth_user['avatarUrl'];
-    $openid = $weauth_user['openid'];
-    $login_name = 'wx_' . wp_create_nonce($openid);
-    if (is_user_logged_in()) {
-        $user_id = get_current_user_id();
-        update_user_meta($user_id, 'wx_openid', $openid);
-        update_user_meta($user_id, 'simple_local_avatar', $wxavatar);
-    } else {
-        $weauth_user = get_users(array(
-          'meta_key ' => 'wx_openid',
-          'meta_value' => $openid
-              )
-         );
-        if (is_wp_error($weauth_user) || !count($weauth_user)) {
-            $random_password = wp_generate_password(12, false);
-            $userdata = array(
-              'user_login' => $login_name,
-              'display_name' => $nickname,
-              'user_pass' => $random_password,
-              'nickname' => $nickname
-            );
-            $user_id = wp_insert_user($userdata);
-            update_user_meta($user_id, 'wx_openid', $openid);
-            update_user_meta($user_id, 'simple_local_avatar', $wxavatar);
-        } else {
-            $user_id = $weauth_user[0]->ID;
+    $hash = hash('sha256', $ticket);
+    $data = get_transient('git_weauth_sid_' . $hash);
+    if (!is_array($data)) {
+        return null;
+    }
+    return array('ticket' => $ticket, 'hash' => $hash, 'data' => $data);
+}
+
+function git_weauth_session_rate_limited() {
+    return git_pay_rate_is_limited('weauth_session', 0, '', 30);
+}
+
+function git_weauth_issue_login_session() {
+    if (git_weauth_session_rate_limited()) {
+        return array('error' => 'rate_limited');
+    }
+    $existing = git_weauth_current_session();
+    if ($existing) {
+        if (!empty($existing['data']['code_hash'])) {
+            delete_transient('git_weauth_code_' . $existing['data']['code_hash']);
+        }
+        delete_transient('git_weauth_sid_' . $existing['hash']);
+    }
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $code = '';
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $bytes = random_bytes(8);
+        $candidate = '';
+        for ($i = 0; $i < 8; $i++) {
+            $candidate .= $alphabet[ord($bytes[$i]) & 31];
+        }
+        if (!get_transient('git_weauth_code_' . git_weauth_code_hash($candidate))) {
+            $code = $candidate;
+            break;
         }
     }
-    set_transient($weauth_sk . 'ok', $user_id, 30);//用于登录的随机数，有效期为20秒
+    if ($code === '') {
+        return array('error' => 'code_failed');
+    }
+    $ticket = bin2hex(random_bytes(16));
+    $hash = hash('sha256', $ticket);
+    $code_hash = git_weauth_code_hash($code);
+    $ttl = 300;
+    set_transient('git_weauth_sid_' . $hash, array(
+        'status' => 'pending',
+        'user_id' => 0,
+        'created' => time(),
+        'code_hash' => $code_hash,
+    ), $ttl);
+    set_transient('git_weauth_code_' . $code_hash, $hash, $ttl);
+    git_weauth_set_session_cookie($ticket, $ttl);
+    git_pay_rate_hit('weauth_session', 0, '');
+    return array('code' => $code, 'ticket' => $ticket, 'expires_at' => time() + $ttl);
 }
-//初始化
-function weauth_oauth_init(){
-    if (isset($_GET['user']) && isset($_GET['sk'])){
-        weauth_oauth();
+
+function git_weauth_check_signature($token, $timestamp, $nonce, $signature) {
+    if (!is_string($token) || $token === '' || !is_string($timestamp) || $timestamp === '' || !is_string($nonce) || $nonce === '' || !is_string($signature) || $signature === '') {
+        return false;
+    }
+    $parts = array($token, $timestamp, $nonce);
+    sort($parts, SORT_STRING);
+    $expected = sha1(implode('', $parts));
+    return hash_equals($expected, strtolower($signature));
+}
+
+function git_weauth_reply_xml($to_user, $from_user, $content) {
+    $safe = function ($value) {
+        return str_replace(']]>', ']]]]><![CDATA[>', (string) $value);
+    };
+    return '<xml><ToUserName><![CDATA[' . $safe($to_user) . ']]></ToUserName><FromUserName><![CDATA[' . $safe($from_user) . ']]></FromUserName><CreateTime>' . time() . '</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[' . $safe($content) . ']]></Content></xml>';
+}
+
+function git_weauth_ensure_user($openid) {
+    $openid = trim((string) $openid);
+    if ($openid === '' || strlen($openid) > 128) {
+        return 0;
+    }
+    $users = get_users(array(
+        'meta_key' => 'wx_openid',
+        'meta_value' => $openid,
+        'number' => 1,
+    ));
+    if (!is_wp_error($users) && count($users) > 0) {
+        return (int) $users[0]->ID;
+    }
+    $hash = hash('sha256', $openid);
+    $login = 'wx_' . substr($hash, 0, 32);
+    $suffix = 1;
+    while (username_exists($login)) {
+        $login = 'wx_' . substr($hash, 0, 28) . '_' . $suffix;
+        $suffix++;
+        if ($suffix > 100) {
+            return 0;
+        }
+    }
+    $display = '微信用户_' . substr($hash, 0, 6);
+    $had_register_hook = has_action('user_register', 'git_register_extra_fields');
+    if ($had_register_hook !== false) {
+        remove_action('user_register', 'git_register_extra_fields', 100);
+    }
+    $user_id = wp_insert_user(array(
+        'user_login' => $login,
+        'user_pass' => wp_generate_password(32, true, true),
+        'user_email' => '',
+        'display_name' => $display,
+        'nickname' => $display,
+        'role' => 'subscriber',
+    ));
+    if ($had_register_hook !== false) {
+        add_action('user_register', 'git_register_extra_fields', 100);
+    }
+    if (is_wp_error($user_id)) {
+        error_log('WeChat user creation failed: ' . $user_id->get_error_message());
+        return 0;
+    }
+    update_user_meta($user_id, 'wx_openid', $openid);
+    update_user_meta($user_id, 'git_email_verified', 0);
+    return (int) $user_id;
+}
+
+function git_weauth_handle_callback() {
+    $method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string) $_SERVER['REQUEST_METHOD']) : 'GET';
+    $token = (string) git_get_option('git_weauth_mp_token');
+    $signature = isset($_GET['signature']) && is_scalar($_GET['signature']) ? (string) wp_unslash($_GET['signature']) : '';
+    $timestamp = isset($_GET['timestamp']) && is_scalar($_GET['timestamp']) ? (string) wp_unslash($_GET['timestamp']) : '';
+    $nonce = isset($_GET['nonce']) && is_scalar($_GET['nonce']) ? (string) wp_unslash($_GET['nonce']) : '';
+    $signature_valid = git_weauth_check_signature($token, $timestamp, $nonce, $signature);
+    $time_ok = $timestamp !== '' && abs(time() - (int) $timestamp) <= 300;
+
+    if (git_pay_rate_is_limited('weauth_callback_invalid', 0, '', 30)) {
+        status_header(429);
+        exit;
+    }
+    if (!$signature_valid || !$time_ok) {
+        git_pay_rate_hit('weauth_callback_invalid', 0, '');
+        status_header(403);
+        exit;
+    }
+    if ($method === 'GET') {
+        $echostr = isset($_GET['echostr']) && is_scalar($_GET['echostr']) ? (string) wp_unslash($_GET['echostr']) : '';
+        if ($echostr !== '') {
+            echo $echostr;
+        }
+        exit;
+    }
+    if ($method !== 'POST') {
+        status_header(405);
+        exit;
+    }
+
+    $raw = file_get_contents('php://input');
+    if (!is_string($raw) || $raw === '' || strlen($raw) > 16384) {
+        echo '';
+        exit;
+    }
+    libxml_use_internal_errors(true);
+    $xml = simplexml_load_string($raw, 'SimpleXMLElement', LIBXML_NONET);
+    libxml_clear_errors();
+    if (!$xml) {
+        echo '';
+        exit;
+    }
+    $msg_type = isset($xml->MsgType) ? trim((string) $xml->MsgType) : '';
+    $openid = isset($xml->FromUserName) ? trim((string) $xml->FromUserName) : '';
+    $content = isset($xml->Content) ? (string) $xml->Content : '';
+    $msg_id = isset($xml->MsgId) ? trim((string) $xml->MsgId) : '';
+    $to_user = isset($xml->ToUserName) ? trim((string) $xml->ToUserName) : '';
+    $query_openid = isset($_GET['openid']) && is_scalar($_GET['openid']) ? trim((string) wp_unslash($_GET['openid'])) : '';
+    if ($query_openid !== '' && !hash_equals($query_openid, $openid)) {
+        echo '';
+        exit;
+    }
+    $signed_replay_key = 'git_weauth_sig_' . hash_hmac('sha256', $signature . '|' . $timestamp . '|' . $nonce, wp_salt('auth'));
+    if (get_transient($signed_replay_key)) {
+        echo '';
+        exit;
+    }
+    set_transient($signed_replay_key, 1, 600);
+    if ($msg_id !== '') {
+        $replay_key = 'git_weauth_msg_' . hash_hmac('sha256', $msg_id, wp_salt('auth'));
+        if (get_transient($replay_key)) {
+            echo '';
+            exit;
+        }
+        set_transient($replay_key, 1, 600);
+    }
+    if ($msg_type !== 'text' || $openid === '') {
+        echo '';
+        exit;
+    }
+    $code = git_weauth_normalize_code($content);
+    if ($code === '') {
+        echo git_weauth_reply_xml($openid, $to_user, '验证码格式错误，请在网页刷新获取新的验证码。');
+        exit;
+    }
+    $code_hash = git_weauth_code_hash($code);
+    $sid_hash = get_transient('git_weauth_code_' . $code_hash);
+    if (!is_string($sid_hash) || $sid_hash === '') {
+        echo git_weauth_reply_xml($openid, $to_user, '验证码无效或已过期，请刷新网页重试。');
+        exit;
+    }
+    $session = get_transient('git_weauth_sid_' . $sid_hash);
+    if (!is_array($session) || ($session['status'] ?? '') !== 'pending') {
+        delete_transient('git_weauth_code_' . $code_hash);
+        echo git_weauth_reply_xml($openid, $to_user, '验证码无效或已过期，请刷新网页重试。');
+        exit;
+    }
+    $user_id = git_weauth_ensure_user($openid);
+    if (!$user_id) {
+        echo git_weauth_reply_xml($openid, $to_user, '登录失败，请稍后重试。');
+        exit;
+    }
+    $session['status'] = 'verified';
+    $session['user_id'] = $user_id;
+    set_transient('git_weauth_sid_' . $sid_hash, $session, 300);
+    delete_transient('git_weauth_code_' . $code_hash);
+    echo git_weauth_reply_xml($openid, $to_user, '登录成功，请返回网页继续。');
+    exit;
+}
+
+function git_weauth_callback_init() {
+    $request_path = parse_url(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '', PHP_URL_PATH);
+    $callback_path = parse_url(home_url('/weauth-callback/'), PHP_URL_PATH);
+    if (untrailingslashit((string) $request_path) === untrailingslashit((string) $callback_path)) {
+        git_weauth_handle_callback();
     }
 }
-add_action('init','weauth_oauth_init');
+add_action('init', 'git_weauth_callback_init', 1);

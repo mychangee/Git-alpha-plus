@@ -1423,6 +1423,12 @@ $theme_options = array(
 			'type'  => 'checkbox'
 		),
 		array(
+			'name'  => '公众号消息验证 Token',
+			'desc'  => '填写微信开发者平台公众号消息推送里的 Token，与公众号后台保持一致',
+			'id'    => 'git_weauth_mp_token',
+			'type'  => 'password'
+		),
+		array(
 			'title' => '微信推送设置',
 			'type'  => 'title'
 		),

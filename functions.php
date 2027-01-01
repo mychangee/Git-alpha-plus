@@ -970,36 +970,151 @@ function pass_view() {
 add_action( 'wp_ajax_pass_view', 'pass_view' );
 add_action( 'wp_ajax_nopriv_pass_view', 'pass_view' );
 
-//weauth自动登录
-function bind_email_check(){
-    $mail = isset($_POST['email']) ? $_POST['email'] : false;
-    if($mail && $_POST['action'] == 'bind_email_check'){
-        $user_id = email_exists( $email );
-        if ($user_id) {
-            exit(1);
-        }
-    }
+function git_weauth_email_token_hash($token) {
+    return hash_hmac('sha256', (string) $token, wp_salt('auth'));
 }
-add_action( 'wp_ajax_bind_email_check', 'bind_email_check' );
-add_action( 'wp_ajax_nopriv_bind_email_check', 'bind_email_check' );
 
-//weauth自动登录
-function weauth_oauth_login(){
-    $key = isset($_POST['spam']) ? $_POST['spam'] : false;
-    $mail = isset($_POST['email']) ? $_POST['email'] : false;
-    if($key && $_POST['action'] == 'weauth_oauth_login'){
-        $user_id = get_transient($key.'ok');
-        if ($user_id != 0) {
-            wp_set_auth_cookie($user_id,true);
-            if($mail && !empty($mail) && is_email($mail)){
-                wp_update_user( array( 'ID' => $user_id, 'user_email' => $mail ) );
-            }
-            exit(wp_unique_id());
-        }
+function git_weauth_bind_email_rate_limited($user_id) {
+    $user_key = 'git_weauth_bind_user_' . md5((string) (int) $user_id);
+    return (int) get_transient($user_key) >= 5 || git_pay_rate_is_limited('weauth_bind_ip', 0, '', 10);
+}
+
+function git_weauth_bind_email_rate_hit($user_id) {
+    $user_key = 'git_weauth_bind_user_' . md5((string) (int) $user_id);
+    set_transient($user_key, (int) get_transient($user_key) + 1, 900);
+    git_pay_rate_hit('weauth_bind_ip', 0, '');
+}
+
+function git_weauth_request_email_binding($user_id, $raw_email) {
+    $user_id = absint($user_id);
+    if (!$user_id) {
+        return array('ok' => false, 'status' => 403, 'code' => 'login_required', 'message' => '请先登录。');
     }
+    if (git_weauth_bind_email_rate_limited($user_id)) {
+        return array('ok' => false, 'status' => 429, 'code' => 'rate_limited', 'message' => '请求过于频繁，请稍后再试。');
+    }
+    git_weauth_bind_email_rate_hit($user_id);
+    $email = sanitize_email((string) $raw_email);
+    if ($email === '' || !is_email($email)) {
+        return array('ok' => false, 'status' => 400, 'code' => 'invalid_email', 'message' => '邮箱格式错误。');
+    }
+    $owner = email_exists($email);
+    if ($owner && (int) $owner !== $user_id) {
+        return array('ok' => false, 'status' => 409, 'code' => 'email_taken', 'message' => '该邮箱已被其他账号使用。');
+    }
+    $token = bin2hex(random_bytes(32));
+    $pending = array(
+        'hash' => git_weauth_email_token_hash($token),
+        'email' => $email,
+        'expires' => time() + 1800,
+    );
+    update_user_meta($user_id, '_git_weauth_email_pending', $pending);
+    $page_id = git_page_id('weauth');
+    $base_url = $page_id ? get_permalink((int) $page_id) : home_url('/');
+    $confirm_url = add_query_arg(array(
+        'weauth_bind_email' => 'confirm',
+        'uid' => $user_id,
+        'token' => $token,
+    ), $base_url);
+    $subject = '请验证您的邮箱';
+    $message = "您好，\n\n请点击下面的链接完成邮箱验证，链接 30 分钟内有效：\n" . $confirm_url . "\n\n如果这不是您本人的操作，请忽略此邮件。";
+    $sent = wp_mail($email, $subject, $message, "Content-Type:text/plain;charset=UTF-8\n");
+    if (!$sent) {
+        delete_user_meta($user_id, '_git_weauth_email_pending');
+        return array('ok' => false, 'status' => 500, 'code' => 'mail_failed', 'message' => '验证邮件发送失败，请稍后重试。');
+    }
+    return array(
+        'ok' => true,
+        'status' => 200,
+        'email' => $email,
+        'message' => '验证邮件已发送，请查收并点击邮件中的链接。',
+    );
+}
+
+function weauth_bind_email_request() {
+    git_pay_verify_nonce('git_weauth_nonce');
+    if (!is_user_logged_in()) {
+        wp_send_json_error(array('code' => 'login_required', 'message' => '请先登录。'), 403);
+    }
+    $email = isset($_POST['email']) ? wp_unslash($_POST['email']) : '';
+    $result = git_weauth_request_email_binding(get_current_user_id(), $email);
+    if (empty($result['ok'])) {
+        wp_send_json_error(array('code' => $result['code'], 'message' => $result['message']), $result['status']);
+    }
+    wp_send_json_success(array(
+        'message' => $result['message'],
+        'email' => $result['email'],
+    ));
+}
+add_action('wp_ajax_weauth_bind_email_request', 'weauth_bind_email_request');
+
+function git_weauth_confirm_email_link($user_id, $token) {
+    $user_id = absint($user_id);
+    $token = is_string($token) ? trim($token) : '';
+    if (!$user_id || $token === '') {
+        return 'invalid';
+    }
+    $pending = get_user_meta($user_id, '_git_weauth_email_pending', true);
+    if (!is_array($pending) || empty($pending['hash']) || empty($pending['email']) || empty($pending['expires'])) {
+        return 'invalid';
+    }
+    if ((int) $pending['expires'] < time()) {
+        return 'expired';
+    }
+    if (!hash_equals((string) $pending['hash'], git_weauth_email_token_hash($token))) {
+        return 'invalid';
+    }
+    $email = sanitize_email($pending['email']);
+    if ($email === '' || !is_email($email)) {
+        return 'invalid';
+    }
+    $owner = email_exists($email);
+    if ($owner && (int) $owner !== $user_id) {
+        return 'email_taken';
+    }
+    $updated = wp_update_user(array('ID' => $user_id, 'user_email' => $email));
+    if (is_wp_error($updated)) {
+        return 'error';
+    }
+    update_user_meta($user_id, 'git_email_verified', 1);
+    delete_user_meta($user_id, '_git_weauth_email_pending');
+    return 'verified';
+}
+
+function weauth_oauth_login() {
+    git_pay_verify_nonce('git_weauth_nonce');
+    $session = git_weauth_current_session();
+    if (!$session || ($session['data']['status'] ?? '') !== 'verified' || empty($session['data']['user_id'])) {
+        status_header(403);
+        exit('0');
+    }
+    $user_id = (int) $session['data']['user_id'];
+    $user = get_user_by('id', $user_id);
+    if (!$user) {
+        status_header(403);
+        exit('0');
+    }
+    if (!empty($session['data']['code_hash'])) {
+        delete_transient('git_weauth_code_' . $session['data']['code_hash']);
+    }
+    delete_transient('git_weauth_sid_' . $session['hash']);
+    git_weauth_clear_session_cookie();
+    wp_set_current_user($user_id);
+    wp_set_auth_cookie($user_id, true);
+    exit('1');
 }
 add_action( 'wp_ajax_weauth_oauth_login', 'weauth_oauth_login' );
 add_action( 'wp_ajax_nopriv_weauth_oauth_login', 'weauth_oauth_login' );
+
+function git_weauth_admin_notice() {
+    if (!current_user_can('manage_options') || !git_get_option('git_weauth_oauth')) {
+        return;
+    }
+    if (!git_get_option('git_weauth_mp_token') || !git_get_option('git_mp_qr')) {
+        echo '<div class="notice notice-warning"><p>微信登录已启用，但公众号消息 Token 或公众号二维码尚未配置。</p></div>';
+    }
+}
+add_action('admin_notices', 'git_weauth_admin_notice');
 
 function git_pay_purchase_post_with_points($user_id, $post_id) {
     $user_id = absint($user_id);
@@ -1464,27 +1579,14 @@ function payrest() {
 }
 add_action( 'wp_ajax_payrest', 'payrest' );
 
-//ajax生成登录二维码
-function weauth_qr_gen(){
-    if (isset($_POST['wastart']) && $_POST['action'] == 'weauth_qr_gen') {
-        if (!empty($_POST['wastart'])) {
-            $rest = implode("|", get_weauth_qr());
-            exit($rest);
-        }
-    }
-}
-add_action( 'wp_ajax_weauth_qr_gen', 'weauth_qr_gen' );
-add_action( 'wp_ajax_nopriv_weauth_qr_gen', 'weauth_qr_gen' );
-
 //检查登录状况
 function weauth_check(){
-    if (isset($_POST['sk']) && $_POST['action'] == 'weauth_check') {
-        $rest = substr($_POST['sk'],-3);//key
-        $weauth_cache = get_transient($rest.'ok');
-        if (!empty($weauth_cache)) {
-            exit($rest);//key
-        }
+    git_pay_verify_nonce('git_weauth_nonce');
+    $session = git_weauth_current_session();
+    if ($session && ($session['data']['status'] ?? '') === 'verified' && !empty($session['data']['user_id'])) {
+        exit('1');
     }
+    exit('0');
 }
 add_action( 'wp_ajax_weauth_check', 'weauth_check' );
 add_action( 'wp_ajax_nopriv_weauth_check', 'weauth_check' );

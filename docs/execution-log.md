@@ -102,3 +102,34 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - `/tmp/pr2-review/pr2-concurrent-buy.png`
   - `/tmp/pr2-review/pr2-review.mp4` (32.5 seconds, 1280x720, purchase + forged request + duplicate callback flows)
 - Final local fixture state reset with `bash tests/setup-wp.sh`: payuser balance `100`, one seeded signed callback stub order, 3 PR2 fixture posts.
+
+## PR3 verification
+
+- Date: 2027-01-01
+- Branch: `pr3-weauth`
+- Files changed: `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, `tests/test-weauth.php`
+- Real protocol capture: captured server URL verification GET and two real WeChat text-message callbacks through a temporary HTTPS tunnel with the configured Token. Observed query keys, `openid` query field matching XML `FromUserName`, plaintext XML fields, callback user agent, and replay handling recorded in `docs/weauth-protocol-findings.md` and the redacted fixture. Temporary capture logging was removed before commit.
+- PHP lint: `bash tests/smoke.sh --lint` exited 0; `tests/seed-weauth.php`, `tests/test-weauth.php`, `tests/seed-payments.php`, and `tests/test-payments.php` passed `php -l`.
+- Smoke: `bash tests/smoke.sh` printed `smoke: ok (warnings=0)`.
+- Unit: `tests/test-weauth.php` printed `test-weauth: ok`; `tests/test-payments.php` printed `test-payments: ok`.
+- Live lanes under `python3 /tmp/opencode/pr3_lanes.py`: all 10 passed.
+  - Lane 1: trunk page rendered legacy entry at HTTP 200 and head rendered static QR plus 8-character code; combined screenshot `/tmp/swarm-pr3/worker-1/pr3-regression-login.png`.
+  - Lane 2: code shape valid and pre-callback poll returned `0` only; `/tmp/swarm-pr3/worker-2/pr3-token-poll.png`.
+  - Lane 3: unknown signature returned 403, tampered XML caused no state change, poll stayed `0`, no user created; `/tmp/swarm-pr3/worker-3/pr3-forged-callback.png`.
+  - Lane 4: valid signed callback created one user with generated username, default avatar, and logged-in browser session; `/tmp/swarm-pr3/worker-4/pr3-first-login.png`.
+  - Lane 5: second valid callback for same openid reused the same user with openid user count 1; `/tmp/swarm-pr3/worker-5/pr3-second-login.png`.
+  - Lane 6: first login ticket succeeded, reused ticket returned 403 with no auth cookie, wrong session cookie returned 403; `/tmp/swarm-pr3/worker-6/pr3-reused-ticket.png`.
+  - Lane 7: logged-in bind request sent mail and link while `user_email` stayed unchanged; `/tmp/swarm-pr3/worker-7/pr3-bind-request.png`.
+  - Lane 8: valid email link updated `user_email`, set `git_email_verified=1`, and deleted pending token; `/tmp/swarm-pr3/worker-8/pr3-email-verified.png`.
+  - Lane 9: reused link and expired token both failed while verified email stayed intact; `/tmp/swarm-pr3/worker-9/pr3-email-reuse.png`.
+  - Lane 10: WeAuth flows produced zero fatal errors, zero `Undefined array key` lines, and zero PHP Warning lines in `debug.log`; `/tmp/swarm-pr3/worker-10/pr3-debug-log.png`.
+- Performance under `python3 /tmp/opencode/pr3_perf.py`:
+  - Head page render p95 `105.26 ms`, trunk `69.24 ms`, delta `36.02 ms` (rule `<= 200 ms`).
+  - Head signed callback p95 `246.93 ms`, all 10 verified sessions, one openid user, duplicate signed callback left session verified with one user and consumed code.
+  - Head email bind p95 `51.95 ms` (rule `<= 2000 ms`), all 10 responses succeeded and all 10 messages were captured.
+  - Mail capture baseline `590.77 ms`.
+- Review artifacts:
+  - `/tmp/pr3-review/pr3-first-login.png`
+  - `/tmp/pr3-review/pr3-email-verified.png`
+  - `/tmp/pr3-review/pr3-review.mp4` (37.0 seconds, 1280x720)
+- Final local fixture state reset with `bash tests/setup-wp.sh`: PR3 fixtures seeded, temporary tunnel stopped, test users cleaned.
