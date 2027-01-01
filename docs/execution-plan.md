@@ -41,7 +41,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
 - [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
 - [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `include/server.php`, `modules/excerpt.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `tests/seed-hardening.php`, and `tests/test-hardening.php`.
-- [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
+- [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `pages/topics.php`, `include/shortcode.php`, `assets/vendor/**`, `tests/mu-plugins/test-capture.php`, `tests/setup-wp.sh`, `tests/seed-performance.php`, and `tests/test-performance.php`.
 - [ ] Hold the review gate. PR1, PR2, PR3, and PR4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
 - [ ] Hold the review gate. PR0 and PR5 change no interaction and have no review gate.
 
@@ -486,25 +486,29 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Edit `single.php`.
 - [ ] Edit `pages/weauth.php`.
 - [ ] Edit `pages/chongzhi.php`.
+- [ ] Edit `pages/topics.php`.
 - [ ] Edit `include/shortcode.php`.
+- [ ] Edit `tests/mu-plugins/test-capture.php`.
+- [ ] Edit `tests/setup-wp.sh`.
 - [ ] Create `assets/vendor/**`.
+- [ ] Create `tests/seed-performance.php`.
 - [ ] Create `tests/test-performance.php`.
 
 **Build.**
 
-- [ ] Add a helper that schedules single events with `wp_schedule_single_event` and dispatch asynchronous callbacks for Weibo sync, Baidu submit, Baidu record checks, and ServerChan pushes with five second HTTP timeouts and retry metadata.
-- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, and `sc_send`; keep the WeChat official-account message flow free of external API calls and read only cached post meta during page rendering.
-- [ ] Limit `modules/updates.php` to a five second timeout and run its check only on cron or a rate-limited admin request, not on every transient write.
-- [ ] Move the Bing login background fetch in `custom_login_head()` out of the login request into a cached background task with a bounded timeout and fallback image.
-- [ ] Batch user points and comment counts in the admin users list into grouped queries or a cached option keyed by user id.
+- [ ] Add a helper that schedules single events with `wp_schedule_single_event` and dispatches asynchronous callbacks for Weibo sync, Baidu submit, Baidu record checks, and ServerChan pushes with five second HTTP timeouts and retry metadata. Use the WordPress HTTP API for these callbacks so `pre_http_request` test stubs intercept them, deduplicate pending events with an event key and post or comment meta, and record attempt count, last error, and retry timestamp so failed jobs retry a bounded number of times without duplicating work.
+- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, and `sc_send`; keep the WeChat official-account message flow free of external API calls and read only cached post meta during page rendering. Schedule the async work from the existing publish and comment hooks and read only cached Baidu record meta in `single.php` so page rendering never waits on an external host.
+- [ ] Limit `modules/updates.php` to a five second timeout and run its check only on cron or a rate-limited admin request, not on every transient write. Replace the automatic `pre_set_site_transient_update_themes` check with a scheduled event or rate-limited `admin_init` path, keep `injectUpdate` reading the cached option, and record the last check time so admin screens never block on a remote update request.
+- [ ] Move the Bing login background fetch in `custom_login_head()` out of the login request into a cached background task with a bounded timeout and fallback image. The login head only reads the cached `Bing_img` value or the static fallback and schedules the background event when the cache is empty; the background worker uses the WordPress HTTP API with a five second timeout and updates the cache only on a valid response.
+- [ ] Batch user points and comment counts in the admin users list into grouped queries or a cached option keyed by user id. Prefetch the current user-list page ids once before rendering columns so both `points` and `comments` columns read the stored map instead of issuing per-user queries, and invalidate or refresh it after points or comment writes.
 - [ ] Key the comment author count transient by the commenter email hash instead of the shared `author_count` key.
 - [ ] Move the three `update_option` calls in `git_attachment_display_settings` off `after_setup_theme` into a versioned one-time upgrade routine guarded by an option version, so existing sites apply it once without writing on every request.
-- [ ] Fix the `wp_compress_html` loop bound, initialize the output buffer, and make the feature opt-in with a size guard.
-- [ ] Quote tag names before all regex passes in `tag_link`, keep the `$case` fix from PR4 intact, and limit the filter to front-end content.
-- [ ] Add a cache version to the widget cache key and bump it on `save_post`, `comment_post`, and `wp_set_comment_status`.
-- [ ] Add live-lane fixture setup in `tests/test-performance.php` to create twenty users, enable the sidebar widget cache and external sync options, and register delayed local HTTP stubs for Weibo, Baidu, and ServerChan.
-- [ ] Self-host the front-end scripts and styles currently loaded from `cdn.bootcss.com` and jsDelivr under `assets/vendor/`, replace the random avatar jsDelivr URL in `include/avatar.php`, register assets through `wp_enqueue_scripts`, and version them with `filemtime()` or the theme version.
-- [ ] Remove unused `get_Yunluo_Notice` if no template or hook references it remains after the async migration.
+- [ ] Fix the `wp_compress_html` loop bound, initialize the output buffer, and make the feature opt-in with a size guard. Skip admin, AJAX, REST, and feed requests, process only buffers above a documented minimum size, and keep the inline compression marker behavior unchanged.
+- [ ] Quote tag names before all regex passes in `tag_link`, keep the `$case` fix from PR4 intact, and limit the filter to front-end content by skipping admin, AJAX, REST, and feed contexts while preserving the existing content HTML.
+- [ ] Add a cache version to the widget cache key in `include/optimization.php` and bump it on `save_post`, `comment_post`, and `wp_set_comment_status`, using one version option or transient so every widget cache key changes together on content changes.
+- [ ] Add live-lane fixture setup in `tests/seed-performance.php` to create twenty users, enable the sidebar widget cache and external sync options, and write deterministic delayed local HTTP stub definitions to the shared mail volume path read by `tests/mu-plugins/test-capture.php`. Update `tests/mu-plugins/test-capture.php` to read that shared stub file and support delayed responses, update `tests/setup-wp.sh` to run `tests/seed-performance.php` after the existing seeds, and keep `tests/test-performance.php` limited to unit assertions so the seed is idempotent and does not overwrite existing test data.
+- [ ] Self-host the front-end scripts and styles currently loaded from `cdn.bootcss.com` and jsDelivr under `assets/vendor/`, replace the random avatar jsDelivr URL in `include/avatar.php`, register assets through `wp_enqueue_scripts`, and version them with `filemtime()` or the theme version. Cover every current external front-end reference, including `header.php` html5shiv, `single.php`, `pages/chongzhi.php`, `include/shortcode.php`, `footer.php` snowfall and share script, `functions.php` jQuery CDN fallback, and the random avatar URL, and keep local copies in `assets/vendor/**` without runtime network fallbacks.
+- [ ] Remove unused `get_Yunluo_Notice` if no template or hook references it remains after the async migration. Confirm the reference search is empty in PR5-owned files and record the removal in the verification notes.
 
 **You see.**
 
@@ -517,7 +521,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-performance.php` and run `wp eval-file tests/test-performance.php`. Assert scheduled events are created, the author count cache key differs per email, the widget cache version changes after `save_post`, and the batch points query returns the same totals as the per-user query for seeded users.
+- [ ] Add `tests/test-performance.php` and run `wp eval-file tests/test-performance.php`. Assert scheduled events are created with deduplication keys and retry metadata, the author count cache key differs per email, the widget cache version changes after `save_post` and comment status changes, the batch points query returns the same totals as the per-user query for seeded users, and the capture stub reader honors the shared delayed stub file. Also run `tests/test-hardening.php`, `tests/test-weauth.php`, and `tests/test-payments.php` as regressions.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
