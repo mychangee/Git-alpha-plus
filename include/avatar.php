@@ -1,17 +1,7 @@
 <?php
 
 
-//头像镜像
-function get_ssl_avatar($avatar) {
-   $avatar = preg_replace('/.*\/avatar\/(.*)\?s=([\d]+)&.*/','<img src="https://cdn.v2ex.com/gravatar/$1?s=50" class="avatar avatar-$2">',$avatar);
-   return $avatar;
-}
-if (git_get_option('git_avater') == 'git_avatar_qn') {
-add_filter('get_avatar', 'get_ssl_avatar', 10, 3);
-}
-
-//随机头像
-function local_random_avatar($avatar, $id_or_email = '', $size = 50, $default = '', $alt = '') {
+function git_avatar_identity_seed($id_or_email) {
     $seed = '';
     if (is_numeric($id_or_email)) {
         $seed = 'user:' . (int) $id_or_email;
@@ -24,12 +14,29 @@ function local_random_avatar($avatar, $id_or_email = '', $size = 50, $default = 
             $seed = 'email:' . strtolower(trim($id_or_email->comment_author_email));
         }
     }
-    if ($seed === '') {
-        $seed = 'guest';
+    return $seed === '' ? 'guest' : $seed;
+}
+
+function git_local_avatar_url($id_or_email = '') {
+    $index = (abs(crc32(git_avatar_identity_seed($id_or_email))) % 12) + 1;
+    return GIT_URL . '/assets/vendor/avatars/avatar-' . $index . '.jpg';
+}
+
+//头像镜像
+function get_ssl_avatar($avatar, $id_or_email = '', $size = 96, $default = '', $alt = '') {
+    $size = (int) $size;
+    if ($size <= 0) {
+        $size = 96;
     }
-    $index = (abs(crc32($seed)) % 12) + 1;
-    $avatarsrc = GIT_URL . '/assets/vendor/avatars/avatar-' . $index . '.jpg';
-    return "<img src='" . esc_url($avatarsrc) . "' class='avatar rand_avatar photo' />";
+    return '<img src="' . esc_url(git_local_avatar_url($id_or_email)) . '" alt="' . esc_attr($alt) . '" class="avatar avatar-' . $size . '" />';
+}
+if (git_get_option('git_avater') == 'git_avatar_qn') {
+    add_filter('get_avatar', 'get_ssl_avatar', 10, 5);
+}
+
+//随机头像
+function local_random_avatar($avatar, $id_or_email = '', $size = 50, $default = '', $alt = '') {
+    return "<img src='" . esc_url(git_local_avatar_url($id_or_email)) . "' class='avatar rand_avatar photo' />";
 }
 if (git_get_option('git_avater') == 'git_avatar_rand') {
     add_filter('get_avatar', 'local_random_avatar', 1, 5);

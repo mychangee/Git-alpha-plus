@@ -374,17 +374,24 @@ try {
     git_perf_assert(get_option('image_default_align') === 'left', 'attachment upgrade does not reapply after version set');
     update_option('image_default_align', 'center');
 
-    // Local avatar and vendored assets.
+    // Local avatar, share output, removed curl helper, and vendored assets.
     git_perf_assert(!function_exists('get_Yunluo_Notice'), 'unused get_Yunluo_Notice removed');
+    git_perf_assert(!function_exists('curl_post'), 'unused curl_post removed');
     $avatar_a = local_random_avatar('', 'user@example.com');
     $avatar_b = local_random_avatar('', 'user@example.com');
     git_perf_assert($avatar_a === $avatar_b && strpos($avatar_a, '/assets/vendor/avatars/avatar-') !== false && strpos($avatar_a, 'jsdelivr') === false, 'random avatar is local and deterministic');
+    $mirror_avatar = get_ssl_avatar('', 'user@example.com', 96);
+    git_perf_assert(strpos($mirror_avatar, '/assets/vendor/avatars/avatar-') !== false && strpos($mirror_avatar, 'cdn.v2ex.com') === false, 'avatar mirror fallback is local');
+    $share_output = git_perf_output(function () { deel_share(); });
+    git_perf_assert(strpos($share_output, 'bdsharebuttonbox') !== false && strpos($share_output, 'bds_count') === false, 'share output no longer shows a third-party count');
+    git_perf_assert(is_object(git_theme_update_checker()), 'lightweight theme update checker loads');
     foreach (array(
         'assets/vendor/qrious/4.0.2/qrious.min.js',
         'assets/vendor/sweetalert/2.0.0/sweetalert.min.js',
         'assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js',
         'assets/vendor/html5shiv/3.7.3/html5shiv.min.js',
-        'assets/vendor/jquery/1.8.3/jquery.min.js',
+        'assets/vendor/jquery/3.7.1/jquery.min.js',
+        'assets/vendor/jquery/3.7.1/LICENSE.txt',
         'assets/vendor/share/share.js',
         'assets/vendor/MANIFEST.md',
     ) as $asset) {
