@@ -1,157 +1,149 @@
 setCookie('wp-nocache', 1, 500);
 
-function addcode(a, b) { //ID ， 提取码
-    var ajax_data = {
-        action: 'addcode',
-        id: a,
-        code: b,
-    };
-    $.post(ajax.url, ajax_data,
-        function(c) {
-            if (c == '1') {
-                swal("输入成功", "您的支付提取码是" + b, "success");
-				localStorage.setItem('payjs_view_id:'+a,b);
-            }
+(function () {
+    function payPost(action, data, callback) {
+        var payload = $.extend({
+            action: action,
+            nonce: (window.gitPay && window.gitPay.nonce) ? window.gitPay.nonce : ''
+        }, data || {});
+        $.post(window.gitPay.url, payload, function (response) {
+            var parsed = null;
+            try { parsed = JSON.parse(response); } catch (e) { parsed = null; }
+            if (callback) callback(parsed);
         });
-}
+    }
 
-function checkpayjs(a, b) { //ID，订单号
-    var ajax_data = {
-        action: 'checkpayjs',
-        id: a,
-        orderid: b,
-    };
-    $.post(ajax.url, ajax_data,
-        function(c) {
-            if (c == '1') {
-                swal("支付成功!", "为了方便您后续再次查看，建议您输入您的常用邮箱作为提取码", "info", {
-                        dangerMode: true,
-                        closeOnClickOutside: false,
-                        content: "input",
-                    })
-                    .then((d) => {
-                        getcontent(a);
-                        addcode(a, `${d}`);
-                    }); //ok
+    function showContent(content) {
+        $('#hide_notice').hide();
+        $('#hide_notice').after("<div class='content-hide-tips'><span class='rate label label-warning'>付费内容：</span><p>" + content + "</p></div>");
+    }
+
+    function showError(parsed, fallback) {
+        swal('操作失败', (parsed && parsed.data && parsed.data.message) ? parsed.data.message : fallback, 'error');
+    }
+
+    function getcontent(id, orderId, token) {
+        payPost('getcontent', { id: id, order_id: orderId, token: token }, function (parsed) {
+            if (parsed && parsed.success && parsed.data) {
+                showContent(parsed.data.content);
             } else {
-                swal("查看失败", "您的支付没有成功，请重试", "error");
+                showError(parsed, '内容读取失败');
             }
         });
-}
+    }
 
-function payjs(a, b, c) {
-    var ajax_data = {
-        action: 'payjs_view',
-        id: a,
-        money: b,
-        way: c,
-    };
-    $.post(ajax.url, ajax_data,
-        function(d) {
-            if (d) {
-                var f = document.createElement("img"),
-                    e = d.split('|'),
-                    g = e[2];
-                    f.id = 'pqrious';
-                swal("支付金额：" + e[0] + "元", {
-                        content: f,
-                        closeOnClickOutside: false,
-                        button: "支付已完成",
-                    })
-                    .then((value) => {
-                        checkpayjs(a, g);
-                    });
-                var h = new QRious({
-                    element: document.getElementById("pqrious"),
-                    size: 300,
-                    value: e[1]
-                });
-            }
-        });
-
-}
-
-function payway(a, b) { //id,money
-    swal("点此开始扫码", "支持支付宝、微信，支付过程中请勿刷新页面！", "warning", {
-            buttons: ["支付宝", "微信"],
-            dangerMode: true,
-            closeOnClickOutside: false,
-        })
-        .then((way) => {
-            if (way) { //微信
-                payjs(a, b, 0);
-            } else { //支付宝
-                payjs(a, b, 1);
-            }
-        });
-}
-
-
-function getcontent(a) {
-    var ajax_data = {
-        action: 'getcontent',
-        id: a
-    };
-    $.post(ajax.url, ajax_data,
-        function(c) {
-            if (c) {
-                $("#hide_notice").hide();
-                $("#hide_notice").after("<div class='content-hide-tips'><span class='rate label label-warning'>付费内容：</span><p>" + c + "</p></div>");
-            }
-        });
-}
-
-function checkcode(a, b) {
-    var ajax_data = {
-        action: 'check_code',
-        id: a,
-        code: b
-    };
-    $.post(ajax.url, ajax_data,
-        function(c) {
-            if (c == '1') {
-                getcontent(a);
-				localStorage.setItem('payjs_view_id:'+a,b);
+    function issueTokenAndShow(id, orderId) {
+        payPost('addcode', { id: id, order_id: orderId }, function (parsed) {
+            if (parsed && parsed.success && parsed.data && parsed.data.token) {
+                localStorage.setItem('payjs_view_id:' + id, orderId);
+                getcontent(id, orderId, parsed.data.token);
             } else {
-                swal("查看失败", "服务器不存在此提取码，请重新输入", "error");
+                showError(parsed, '支付订单尚未完成');
             }
         });
+    }
 
-}
+    function checkcode(id, code, silent) {
+        payPost('check_code', { id: id, code: code }, function (parsed) {
+            if (parsed && parsed.success && parsed.data && parsed.data.token) {
+                localStorage.setItem('payjs_view_id:' + id, parsed.data.order_id);
+                getcontent(id, parsed.data.order_id, parsed.data.token);
+            } else if (!silent) {
+                swal('查看失败', '服务器不存在此提取码，请重新输入', 'error');
+            }
+        });
+    }
 
-function pay_view() {
-    var id = $("#pay_view").data("id"),
-        money = $("#pay_view").data("money");
-    swal("查看付费内容", "如未支付，请先支付，如已支付，请点击已支付", "warning", {
-            buttons: ["扫码支付", "我已支付"],
+    function checkpayjs(id, orderId) {
+        payPost('checkpayjs', { id: id, orderid: orderId }, function (parsed) {
+            if (parsed && parsed.success && parsed.data && parsed.data.status === 'paid') {
+                issueTokenAndShow(id, orderId);
+            } else {
+                showError(parsed, '您的支付没有成功，请重试');
+            }
+        });
+    }
+
+    function payjs(id, way) {
+        payPost('payjs_view', { id: id, way: way }, function (parsed) {
+            if (!parsed || !parsed.success || !parsed.data) {
+                showError(parsed, '支付下单失败');
+                return;
+            }
+            var d = parsed.data;
+            localStorage.setItem('payjs_view_id:' + id, d.order_id);
+            swal('支付金额：' + d.amount + '元', {
+                content: {
+                    element: 'div',
+                    attributes: { innerHTML: '<p><img id="pqrious" /></p>' }
+                },
+                closeOnClickOutside: false,
+                button: '支付已完成'
+            }).then(function () {
+                checkpayjs(id, d.order_id);
+            });
+            var img = document.getElementById('pqrious');
+            if (window.QRious && img) {
+                new QRious({ element: img, size: 300, value: d.qr || d.pay_url });
+            }
+        });
+    }
+
+    function payway(id) {
+        swal('点此开始扫码', '支持支付宝、微信，支付过程中请勿刷新页面！', 'warning', {
+            buttons: ['支付宝', '微信'],
             dangerMode: true,
-            closeOnClickOutside: false,
-        })
-        .then((pay) => {
-            if (pay) {/* 我已支付*/
-                swal("请输入您的支付提取码:", {
-                        content: "input",
-                        button: "验证提取码"
-                    })
-                    .then((code) => {
-                        checkcode(id, `${code}`);
+            closeOnClickOutside: false
+        }).then(function (way) {
+            payjs(id, way ? 'wechat' : 'alipay');
+        });
+    }
+
+    window.getcontent = getcontent;
+    window.payjs = payjs;
+    window.payway = payway;
+    window.checkcode = checkcode;
+    window.pay_view = function () {
+        var id = $('#pay_view').data('id');
+        swal('查看付费内容', '如未支付，请先支付，如已支付，请点击已支付', 'warning', {
+            buttons: ['扫码支付', '我已支付'],
+            dangerMode: true,
+            closeOnClickOutside: false
+        }).then(function (paid) {
+            if (paid) {
+                var stored = localStorage.getItem('payjs_view_id:' + id);
+                if (stored && /^G[0-9a-f]{24}$/.test(stored)) {
+                    checkpayjs(id, stored);
+                } else if (stored) {
+                    checkcode(id, stored);
+                } else {
+                    swal('请输入您的支付提取码:', {
+                        content: 'input',
+                        button: '验证提取码'
+                    }).then(function (code) {
+                        checkcode(id, code);
                     });
-            } else {/* 未支付,选择支付方式*/
-                payway(id, money);
+                }
+            } else {
+                payway(id);
             }
         });
-}
+    };
 
-if ( $("#pay_view").length > 0 ) {/**如果网站有付费可见,就执行 */
-    setTimeout(function() {
-        var id = $("#pay_view").data("id"),keys = 'payjs_view_id:' +id,length = localStorage.length;
-        for (var i = 0; i < length; i++) {
-            var key = localStorage.key(i),value = localStorage.getItem(key);
-            if (key.indexOf(keys) >= 0) {/**发现目标 */
-				checkcode(id, value);
-                break;
-            }
+    window.restorePaidContent = function () {
+        var id = $('#pay_view').data('id');
+        if (!id) return;
+        var key = 'payjs_view_id:' + id;
+        var value = localStorage.getItem(key);
+        if (!value) return;
+        if (/^G[0-9a-f]{24}$/.test(value)) {
+            issueTokenAndShow(id, value);
+        } else {
+            checkcode(id, value, true);
         }
+    };
+})();
 
-    }, 1000);
+if ($('#pay_view').length > 0) {
+    setTimeout(window.restorePaidContent, 1000);
 }

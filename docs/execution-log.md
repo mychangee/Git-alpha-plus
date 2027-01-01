@@ -73,3 +73,32 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - `/tmp/pr1-review/pr1-defaults.png`
   - `/tmp/pr1-review/pr1-subscriber-denied.png`
   - `/tmp/pr1-review/pr1-review.mp4` (34.84 seconds)
+
+## PR2 verification
+
+- Date: 2027-01-01
+- Branch: `pr2-payments`
+- Files changed: `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, `tests/test-payments.php`
+- PHP lint: `bash tests/smoke.sh --lint` exited 0; `tests/seed-payments.php` and `tests/test-payments.php` also passed `php -l`.
+- Smoke: `bash tests/smoke.sh` printed `smoke: ok (warnings=0)`.
+- Unit: `tests/test-payments.php` printed `test-payments: ok` (covers schema, order ids, price metadata, duplicate block rejection, option merge, way whitelist, nonce/anonymous denial, pending/expired rejection, token lifecycle/reissue, cleanup task, legacy races, callback validation/rollback/idempotency/late payment, Payjs signatures, password cookies, forged `pass_ok` rejection, zero empty `pay_log` count, and non-negative balances).
+- Live lanes: all 10 passed under `python3 /tmp/opencode/pr2_lanes.py`, with lane 1 regression run separately against trunk and head via `python3 /tmp/opencode/pr2_lane1_regression.py`.
+  - Lane 1: trunk purchase balance 90 and head purchase balance 90, both displayed `PR2 points content`; combined screenshot `/tmp/swarm-pr2/worker-1/pr2-regression-paid-post.png`.
+  - Lane 2: anonymous `getcontent` returned HTTP 400 body `0`, no content; `/tmp/swarm-pr2/worker-2/pr2-anon-getcontent.png`.
+  - Lane 3: anonymous `addcode` returned HTTP 403 and `pay_log` unchanged; `/tmp/swarm-pr2/worker-3/pr2-anon-addcode.png`.
+  - Lane 4: insufficient-points notice shown, balance stayed `0`; `/tmp/swarm-pr2/worker-4/pr2-insufficient-points.png`.
+  - Lane 5: purchase displayed content, balance `100 -> 90`, reload showed content through the accepted points record; `/tmp/swarm-pr2/worker-5/pr2-purchase-success.png`.
+  - Lane 6: forged `userid`/`point`/`money`/`order_token` ignored, balance `100 -> 90`, admin balance `0`; `/tmp/swarm-pr2/worker-6/pr2-forged-purchase.png`.
+  - Lane 7: two concurrent purchases plus repeat produced balance `90`, one purchase row, repeat returned content; `/tmp/swarm-pr2/worker-7/pr2-concurrent-buy.png`.
+  - Lane 8: `return_code=0` and amount-mismatch callbacks returned `failed`, order stayed pending, points stayed 100; `/tmp/swarm-pr2/worker-8/pr2-push-failed.png`.
+  - Lane 9: duplicate callback returned `success` both times with one points row, paid order reissued token, legacy code validated; `/tmp/swarm-pr2/worker-9/pr2-push-duplicate.png`.
+  - Lane 10: forged `pass_ok=10086`, wrong password rejected (403), right password unlocked and reload stayed unlocked, duplicate `[secret]` left `pass_content` as `KEEP ORIGINAL` with warning and no hash; `/tmp/swarm-pr2/worker-10/pr2-pass-view.png`.
+- Performance (interleaved trunk `/tmp/pr2-trunk-theme` on `127.0.0.1:18081` vs head on `:8080`; 20 sequential and 10 concurrent signed callbacks each; final run in `/tmp/swarm-pr2/perf.json`):
+  - Head combined p95 `79.41 ms` (sequential p95 `33.59 ms`, concurrent p95 `123.80 ms`); trunk combined p95 `121.73 ms` (sequential p95 `39.97 ms`, concurrent p95 `131.85 ms`); head/trunk p95 ratio `0.652` (an earlier interleaved run was `1.15`), both under the `1.5` rule.
+  - Head callbacks: one paid order transition and one points row per successful order (31 orders paid, 31 points rows across 30 unique callbacks plus duplicate probe).
+  - Duplicate probe: head kept one points row and one paid transition; trunk baseline produced two points rows for the duplicate.
+- Review artifacts:
+  - `/tmp/pr2-review/pr2-purchase-success.png`
+  - `/tmp/pr2-review/pr2-concurrent-buy.png`
+  - `/tmp/pr2-review/pr2-review.mp4` (32.5 seconds, 1280x720, purchase + forged request + duplicate callback flows)
+- Final local fixture state reset with `bash tests/setup-wp.sh`: payuser balance `100`, one seeded signed callback stub order, 3 PR2 fixture posts.

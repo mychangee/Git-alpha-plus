@@ -7,6 +7,8 @@ class Payjs
     private $api_url_native;
     private $api_url_cashier;
     private $api_url_check;
+    private $api_url_close;
+    private $url;
 
     public function __construct($config = null)
     {
@@ -70,12 +72,15 @@ class Payjs
     // 校验数据签名
     public function checkSign($data)
     {
-        $in_sign = $data['sign'];
+        if (!is_array($data) || empty($data['sign']) || !is_string($data['sign'])) {
+            return false;
+        }
+        $in_sign = strtoupper($data['sign']);
         unset($data['sign']);
         array_filter($data);
         ksort($data);
         $sign = strtoupper(md5(urldecode(http_build_query($data) . '&key=' . $this->key)));
-        return $in_sign == $sign ? true : false;
+        return hash_equals($sign, $in_sign);
     }
 
     // 数据发送
