@@ -138,7 +138,8 @@ function git_vendor_asset_url($relative) {
 
 function git_vendor_script_config($handle) {
     $configs = array(
-        'qrious' => array('assets/vendor/qrious/4.0.2/qrious.min.js', array(), false),
+        'qrcode' => array('assets/vendor/qrcode/1.4.4/qrcode.min.js', array(), false),
+        'qrious' => array('assets/vendor/qrcode/qrious-compat.js', array('qrcode'), false),
         'sweetalert' => array('assets/vendor/sweetalert/2.0.0/sweetalert.min.js', array(), false),
         'jquery-snowfall' => array('assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js', array(), false),
         'git-share' => array('assets/vendor/share/share.js', array(), true),
@@ -153,6 +154,11 @@ function git_register_vendor_script($handle) {
         return;
     }
     list($relative, $deps, $in_footer) = $config;
+    foreach ($deps as $dep) {
+        if (git_vendor_script_config($dep)) {
+            git_register_vendor_script($dep);
+        }
+    }
     wp_register_script($handle, git_vendor_asset_url($relative), $deps, null, $in_footer);
 }
 
