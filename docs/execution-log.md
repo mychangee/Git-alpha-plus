@@ -211,3 +211,27 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - `bash tests/smoke.sh --lint` exit `0`; `bash tests/smoke.sh` -> `smoke: ok (warnings=0)`; `test-performance`, `test-hardening`, `test-weauth`, `test-payments` all `ok`.
   - All 10 lanes passed again; latest lane 2 publish `212.8 ms`, render `212.1 ms`; lane 3 comment `137.6 ms`; lane 4 themes `460.6 ms`; lane 5 `43`/`44` queries; lane 7 head external `0` / trunk `5`; lane 10 login `45.9 ms`, `warnings=0`, `fatals=0`, `undefined=0`.
   - Latest perf probe (`/tmp/swarm-pr5/perf.json`): single TTFB p95 trunk `43.2 ms`, head `46.19 ms`, ratio `1.069`; comment head p95 `114.43 ms`, max `1132.4 ms`; users list queries `43` vs `43` (constant), trunk `80`; external theme script/style requests head `0`, trunk `5`.
+
+
+## Program close
+
+- Merged PR SHAs:
+  - PR0 #1 `b6fa059a6e23e144648b41ca12c6f9e0dbe66e73` Add WordPress Docker test harness and baseline
+  - PR1 #2 `7658231bc30ad889e2511021eb423ddfc9597f8c` Harden theme option save flow
+  - PR2 #3 `73bab95da9bd8601580ff88db627adaa42ea4e6a` Harden paid content and payment callbacks
+  - PR3 #4 `830f9aa0d4ba56fcf251e0b09f4a30dd00e00dd3` Replace WeAuth relay with official account message login
+  - PR4 #5 `166c4250130c031bc31fabe40e276129fb54e287` Harden account inputs and PHP 8 paths
+  - PR5 #6 `dcb9f4e23acf8eeb560ecca4188b080ee9b0b0cb` Run external sync asynchronously and self-host assets
+- Final verification summary: all six PRs merged to `main`; unit, smoke, live lane, and performance evidence recorded in the PR0 through PR5 sections above. Final PR5 verification passed `smoke.sh --lint`, `smoke.sh`, `test-hardening.php`, `test-weauth.php`, `test-payments.php`, `test-performance.php`, all ten live lanes, and the perf probe.
+- Remaining risks:
+  - `git_avatar_qn` still uses `cdn.v2ex.com/gravatar` as a documented external avatar-service exception.
+  - Local deterministic avatars intentionally change avatar image identity compared with the old random remote avatars.
+  - Production WP-Cron requires a working loopback or a system cron running `wp cron event run --due-now`; the admin notice and local loopback verification are recorded, but deployment configuration remains an operational responsibility.
+  - The local share script covers the share actions without Baidu server-side counts or third-party analytics.
+  - Vendored jQuery is the legacy 1.8.3 version; GitCafeApi assets and avatars have no declared upstream license and are recorded in `assets/vendor/MANIFEST.md`.
+- Follow-up refactor candidates:
+  - Remove unused `curl_post()` once no external callers remain.
+  - Replace the legacy `ThemeUpdateChecker` class with a smaller WordPress update API integration.
+  - Retire the legacy Timthumb path in favor of WordPress image APIs where templates allow.
+  - Consider local avatar service fallback or a server-side Gravatar cache if zero external image requests becomes a requirement.
+  - Clean up merged topic branches after the close commit.
