@@ -1182,7 +1182,7 @@ $theme_options = array(
     ),
     array(
         'name'  => '限制每个IP的注册',
-        'desc'  => '启用 【启用之后，主题会在网站根目录生成ips.txt文件，里面的ip就是保存的已注册用户的ip】',
+        'desc'  => '启用 【启用之后，主题会按真实 REMOTE_ADDR 在数据库中记录每个 IP 的注册次数】',
         'id'    => 'git_regist_ips',
         'type'  => 'checkbox'
     ),

@@ -193,7 +193,7 @@ add_filter( 'login_url', 'force_weauth_login_url', 10, 3 );
 add_filter( 'register_url', 'force_weauth_register_url', 10, 3 );
 }
 function force_weauth_login_url( $login_url, $redirect, $force_reauth ){
-    $login_url = get_permalink(git_page_id('weauth'));
+    $login_url = git_page_url('weauth', home_url('/'));
     if ( ! empty( $redirect ) ) {
         $login_url = add_query_arg( 'redirect_to', urlencode( $redirect ), $login_url );
     }
@@ -203,19 +203,19 @@ function force_weauth_login_url( $login_url, $redirect, $force_reauth ){
     return $login_url;
 }
 function force_weauth_register_url( $register_url ){
-		$register_url = get_permalink(git_page_id('weauth'));
+		$register_url = git_page_url('weauth', home_url('/'));
 		return $register_url;
 }
 
 //在登录框添加额外的微信登录
 if(git_get_option('git_weauth_oauth')){
 function weixin_login_button() {
-    echo '<p><a class="button button-large" href="'.get_permalink(git_page_id('weauth')).'">微信登录</a></p><br>';
+    echo '<p><a class="button button-large" href="'.esc_url(git_page_url('weauth', home_url('/'))).'">微信登录</a></p><br>';
 }
 add_action('login_form', 'weixin_login_button');
 
 function weixin_login_middle() {
-    return '<p><a class="lhb" href="'.get_permalink(git_page_id('weauth')).'">微信登录</a></p><br>';
+    return '<p><a class="lhb" href="'.esc_url(git_page_url('weauth', home_url('/'))).'">微信登录</a></p><br>';
 };
 add_filter( 'login_form_middle', 'weixin_login_middle', 10, 1 );
 
@@ -270,16 +270,26 @@ function custom_login_head() {
         $imgurl = git_get_option('git_loginbg');
     } else {
         $imgurl = get_transient('Bing_img');
-        if(false === $imgurl){
-        $arr = json_decode(curl_post('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1')['data']);
-        $imgurl = 'http://cn.bing.com' . $arr->images[0]->url;
-        set_transient('Bing_img', $imgurl, 60*60*24);
+        if (false === $imgurl || !is_string($imgurl) || $imgurl === '') {
+            $imgurl = '';
+            $response = curl_post('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1', '', '', 5);
+            if (is_array($response) && empty($response['code']) && isset($response['data']) && is_string($response['data'])) {
+                $arr = json_decode($response['data']);
+                if (isset($arr->images[0]->url) && is_string($arr->images[0]->url)) {
+                    $imgurl = 'https://cn.bing.com' . $arr->images[0]->url;
+                }
+            }
+            if ($imgurl !== '') {
+                set_transient('Bing_img', $imgurl, 60 * 60 * 24);
+            } else {
+                $imgurl = GIT_URL . '/assets/img/header.jpg';
+            }
         }
     }
     if (defined('UM_DIR')) {
         echo '<style type="text/css">#um_captcha{width:170px!important;}</style>';
     }
-    echo '<style type="text/css">#reg_passmail{display:none!important}body{background: url(' . $imgurl . ') center center no-repeat;-moz-background-size: cover;-o-background-size: cover;-webkit-background-size: cover;background-size: cover;background-attachment: fixed;}.login label,a {font-weight: bold;}.login-action-register #login{padding: 5% 0 0;}.login p {line-height: 1;}.login form {margin-top: 10px;padding: 16px 24px 16px;}h1 a { background-image:url(' . home_url() . '/favicon.ico)!important;width:32px;height:32px;-webkit-border-radius:50px;-moz-border-radius:50px;border-radius:50px;}#registerform,#loginform {background-color:rgba(251,251,251,0.3)!important;}.login label,a{color:#000!important;}form label input{margin-top:10px!important;}@media screen and (max-width:600px){.login-action-register h1 {display: none;}.login-action-register #login{top:50%!important;}}</style>';
+    echo '<style type="text/css">#reg_passmail{display:none!important}body{background: url(' . esc_url($imgurl) . ') center center no-repeat;-moz-background-size: cover;-o-background-size: cover;-webkit-background-size: cover;background-size: cover;background-attachment: fixed;}.login label,a {font-weight: bold;}.login-action-register #login{padding: 5% 0 0;}.login p {line-height: 1;}.login form {margin-top: 10px;padding: 16px 24px 16px;}h1 a { background-image:url(' . esc_url(home_url('/favicon.ico')) . ')!important;width:32px;height:32px;-webkit-border-radius:50px;-moz-border-radius:50px;border-radius:50px;}#registerform,#loginform {background-color:rgba(251,251,251,0.3)!important;}.login label,a{color:#000!important;}form label input{margin-top:10px!important;}@media screen and (max-width:600px){.login-action-register h1 {display: none;}.login-action-register #login{top:50%!important;}}</style>';
 }
 add_action('login_head', 'custom_login_head');
 

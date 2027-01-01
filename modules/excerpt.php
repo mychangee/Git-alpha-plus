@@ -75,10 +75,10 @@ while (have_posts()):
         <i class="fa fa-book"></i> <?php
     if (!is_category()) {
         $category = get_the_category();
-        if ($category[0]) {
+        if (!empty($category) && isset($category[0]) && !is_wp_error($category)) {
             echo '
-    <a class="post-meta-categories" href="' . get_category_link($category[0]->term_id) . '">
-        ' . $category[0]->cat_name . '</a>';
+    <a class="post-meta-categories" href="' . esc_url(get_category_link($category[0]->term_id)) . '">
+        ' . esc_html($category[0]->cat_name) . '</a>';
         }
     }; ?>
     </li>
@@ -91,8 +91,8 @@ while (have_posts()):
 	<header><?php
     if (!is_category()) {
         $category = get_the_category();
-        if ($category[0]) {
-            echo '<a class="label label-important" href="' . get_category_link($category[0]->term_id) . '">' . $category[0]->cat_name . '<i class="label-arrow"></i></a>';
+        if (!empty($category) && isset($category[0]) && !is_wp_error($category)) {
+            echo '<a class="label label-important" href="' . esc_url(get_category_link($category[0]->term_id)) . '">' . esc_html($category[0]->cat_name) . '<i class="label-arrow"></i></a>';
         }
     }; ?><h2><a target="_blank" href="<?php
     the_permalink() ?>" title="<?php

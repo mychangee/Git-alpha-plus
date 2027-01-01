@@ -35,10 +35,12 @@ if (!defined('UM_DIR')) { /*判断是否按照UM插件*/
      * Check the form for errors
     */
     function git_check_extra_register_fields($login, $email, $errors) {
-        if ($_POST['password'] !== $_POST['repeat_password']) {
+        $password = isset($_POST['password']) && is_string($_POST['password']) ? (string) wp_unslash($_POST['password']) : '';
+        $repeat = isset($_POST['repeat_password']) && is_string($_POST['repeat_password']) ? (string) wp_unslash($_POST['repeat_password']) : '';
+        if ($password !== $repeat) {
             $errors->add('passwords_not_matched', "<strong>错误提示</strong>: 两次填写密码不一致");
         }
-        if (strlen($_POST['password']) < 8) {
+        if (strlen($password) < 8) {
             $errors->add('password_too_short', "<strong>错误提示</strong>: 密码必须大于8个字符");
         }
     }
@@ -49,33 +51,82 @@ if (!defined('UM_DIR')) { /*判断是否按照UM插件*/
     function git_register_extra_fields($user_id) {
         $userdata = array();
         $userdata['ID'] = $user_id;
-        if ($_POST['password'] !== '') {
-            $userdata['user_pass'] = $_POST['password'];
+        $password = isset($_POST['password']) && is_string($_POST['password']) ? (string) wp_unslash($_POST['password']) : '';
+        $user_login = isset($_POST['user_login']) && is_string($_POST['user_login']) ? (string) wp_unslash($_POST['user_login']) : '';
+        if ($password !== '') {
+            $userdata['user_pass'] = $password;
         }
         $pattern = '/[一-龥]/u';
-        if (preg_match($pattern, $_POST['user_login'])) {
+        if ($user_login !== '' && preg_match($pattern, $user_login)) {
             $userdata['user_nicename'] = $user_id;
         }
-        $new_user_id = wp_update_user($userdata);
+        if (count($userdata) > 1) {
+            wp_update_user($userdata);
+        }
     }
     add_action('user_register', 'git_register_extra_fields', 100);
 }
 //注册之后跳转
-if (git_get_option('git_register_redirect_ok')) {
-    function git_registration_redirect() {
-        if (git_get_option('git_redirect_choise') == 'git_redirect_home') {
-            $redirect_url = home_url();
-        } elseif (git_get_option('git_redirect_choise') == 'git_redirect_author') {
-            $redirect_url = get_author_posts_url($user_id);
-        } elseif (git_get_option('git_redirect_choise') == 'git_redirect_profile') {
-            $redirect_url = admin_url('wp-admin/profile.php');
-        } elseif (git_get_option('git_redirect_choise') == 'git_redirect_profile' && git_get_option('git_register_redirect_url')) {
-            $redirect_url = git_get_option('git_register_redirect_url');
-        }
-        return $redirect_url;
+function git_registration_redirect_mark_request($user_login = '', $user_email = '', $errors = null) {
+    if (git_get_option('git_register_redirect_ok')) {
+        $GLOBALS['git_registration_redirect_pending'] = true;
     }
-    add_filter('registration_redirect', 'git_registration_redirect');
 }
+add_action('register_post', 'git_registration_redirect_mark_request', 10, 3);
+
+function git_registration_redirect_capture_user($user_id) {
+    if (!empty($GLOBALS['git_registration_redirect_pending'])) {
+        $GLOBALS['git_registration_redirect_user_id'] = (int) $user_id;
+    }
+}
+add_action('user_register', 'git_registration_redirect_capture_user', 5, 1);
+
+function git_registration_redirect_target($user_id) {
+    $choice = git_get_option('git_redirect_choise');
+    if ($choice === 'git_redirect_author' && $user_id) {
+        return get_author_posts_url($user_id);
+    }
+    if ($choice === 'git_redirect_profile') {
+        return admin_url('profile.php');
+    }
+    if ($choice === 'git_redirect_customurl') {
+        return wp_validate_redirect((string) git_get_option('git_register_redirect_url'), home_url('/'));
+    }
+    return home_url('/');
+}
+
+function git_registration_redirect_filter($location, $status = 302) {
+    if (!git_get_option('git_register_redirect_ok')) {
+        return $location;
+    }
+    if (empty($GLOBALS['git_registration_redirect_pending']) || empty($GLOBALS['git_registration_redirect_user_id'])) {
+        return $location;
+    }
+    $query = array();
+    $parts = wp_parse_url((string) $location);
+    if (!empty($parts['query'])) {
+        parse_str($parts['query'], $query);
+    }
+    if (empty($query['checkemail']) || $query['checkemail'] !== 'registered') {
+        return $location;
+    }
+    $user_id = (int) $GLOBALS['git_registration_redirect_user_id'];
+    $GLOBALS['git_registration_redirect_pending'] = false;
+    $GLOBALS['git_registration_redirect_user_id'] = 0;
+    $target = git_registration_redirect_target($user_id);
+    return $target ? $target : $location;
+}
+add_filter('wp_redirect', 'git_registration_redirect_filter', 10, 2);
+
+function git_registration_allowed_redirect_hosts($hosts) {
+    $custom = (string) git_get_option('git_register_redirect_url');
+    $host = wp_parse_url($custom, PHP_URL_HOST);
+    if (is_string($host) && $host !== '') {
+        $hosts[] = $host;
+    }
+    return array_values(array_unique($hosts));
+}
+add_filter('allowed_redirect_hosts', 'git_registration_allowed_redirect_hosts');
 
 //支持中文名注册，来自肚兜
 function git_sanitize_user($username, $raw_username, $strict) {
@@ -94,11 +145,17 @@ add_filter('sanitize_user', 'git_sanitize_user', 10, 3);
 
 //修复 WordPress 找回密码提示“抱歉，该key似乎无效”
 function git_reset_password_message($message, $key) {
-    if (strpos($_POST['user_login'], '@')) {
-        $user_data = get_user_by('email', trim($_POST['user_login']));
+    $login_input = isset($_POST['user_login']) && is_string($_POST['user_login']) ? trim((string) wp_unslash($_POST['user_login'])) : '';
+    if ($login_input === '') {
+        return $message;
+    }
+    if (strpos($login_input, '@')) {
+        $user_data = get_user_by('email', $login_input);
     } else {
-        $login = trim($_POST['user_login']);
-        $user_data = get_user_by('login', $login);
+        $user_data = get_user_by('login', $login_input);
+    }
+    if (!$user_data) {
+        return $message;
     }
     $user_login = $user_data->user_login;
     $msg = "有人要求重设如下帐号的密码：\r\n\r\n";
@@ -113,7 +170,8 @@ add_filter('retrieve_password_message', 'git_reset_password_message', null, 2);
 
 //仅显示作者自己的文章
 function mypo_query_useronly($wp_query) {
-    if (strpos($_SERVER['REQUEST_URI'], '/wp-admin/edit.php') !== false) {
+    $request_uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+    if (strpos($request_uri, '/wp-admin/edit.php') !== false) {
         if (!current_user_can('manage_options')) {
             $wp_query->set('author', get_current_user_id());
         }
@@ -124,14 +182,16 @@ add_filter('parse_query', 'mypo_query_useronly');
 function only_my_upload_media($wp_query_obj) {
     global $pagenow;
     if (!is_a(wp_get_current_user(), 'WP_User')) return;
-    if ('admin-ajax.php' != $pagenow || $_REQUEST['action'] != 'query-attachments') return;
+    $request_action = isset($_REQUEST['action']) && is_string($_REQUEST['action']) ? (string) wp_unslash($_REQUEST['action']) : '';
+    if ('admin-ajax.php' != $pagenow || $request_action != 'query-attachments') return;
     if (!current_user_can('manage_options') && !current_user_can('manage_media_library')) $wp_query_obj->set('author', get_current_user_id());
     return;
 }
 add_action('pre_get_posts', 'only_my_upload_media');
 //在[媒体库]只显示用户上传的文件
 function only_my_media_library($wp_query) {
-    if (strpos($_SERVER['REQUEST_URI'], '/wp-admin/upload.php') !== false) {
+    $request_uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+    if (strpos($request_uri, '/wp-admin/upload.php') !== false) {
         if (!current_user_can('manage_options') && !current_user_can('manage_media_library')) {
             $wp_query->set('author', get_current_user_id());
         }
@@ -216,8 +276,10 @@ function git_show_users_comments($value, $column_name, $user_id) {
 add_action('manage_users_custom_column', 'git_show_users_comments', 10, 3);
 // 添加一个字段保存IP地址
 function git_log_ip($user_id) {
-    $ip = $_SERVER['REMOTE_ADDR'];
-    update_user_meta($user_id, 'signup_ip', $ip);
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+    if ($ip !== '') {
+        update_user_meta($user_id, 'signup_ip', $ip);
+    }
 }
 add_action('user_register', 'git_log_ip');
 // 添加“IP地址”这个栏目
@@ -243,7 +305,9 @@ add_action('manage_users_custom_column', 'git_ripms_columns', 10, 3);
 // 创建一个新字段存储用户登录时间
 function git_insert_last_login($login) {
     $user = get_user_by('login', $login);
-    update_user_meta($user->ID, 'last_login', current_time('mysql'));
+    if ($user) {
+        update_user_meta($user->ID, 'last_login', current_time('mysql'));
+    }
 }
 add_action('wp_login', 'git_insert_last_login');
 // 添加一个新栏目“上次登录”
@@ -269,79 +333,153 @@ function git_add_last_login_column_value($value, $column_name, $user_id) {
 }
 add_action('manage_users_custom_column', 'git_add_last_login_column_value', 10, 3);
 
-//后台登陆数学验证码
-if (git_get_option('git_admin_captcha')) {
-    function git_add_login_fields(){
-        $num1 = mt_rand(0, 20);
-        $num2 = mt_rand(0, 20);
-        echo "<p><label for='sum'> {$num1} + {$num2} = ?<br /><input type='text' name='sum' class='input' value='' size='25' tabindex='4'>" . "<input type='hidden' name='num1' value='{$num1}'>" . "<input type='hidden' name='num2' value='{$num2}'></label></p>";
+//后台登录和注册数学验证码
+    function git_captcha_transient_key($challenge_id) {
+        return 'git_captcha_' . hash('sha256', (string) $challenge_id);
+    }
+
+    function git_captcha_signature($challenge_id, $form_type) {
+        return hash_hmac('sha256', $challenge_id . '|' . $form_type, wp_salt('auth'));
+    }
+
+    function git_captcha_reset() {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like('_transient_git_captcha_') . '%', $wpdb->esc_like('_transient_timeout_git_captcha_') . '%'));
+        git_pay_rate_reset('captcha_fail', 0, '');
+    }
+
+    function git_render_captcha_fields($form_type) {
+        if (!git_get_option('git_admin_captcha')) return;
+        $num1 = random_int(0, 20);
+        $num2 = random_int(0, 20);
+        $challenge_id = bin2hex(random_bytes(16));
+        set_transient(git_captcha_transient_key($challenge_id), array(
+            'answer' => $num1 + $num2,
+            'form' => $form_type,
+            'expires' => time() + 600,
+        ), 600);
+        $signature = git_captcha_signature($challenge_id, $form_type);
+        echo "<p><label for='sum'> {$num1} + {$num2} = ?<br />" .
+            "<input type='text' name='sum' class='input' value='' size='25' tabindex='4'>" .
+            "<input type='hidden' name='challenge_id' value='" . esc_attr($challenge_id) . "'>" .
+            "<input type='hidden' name='challenge_sig' value='" . esc_attr($signature) . "'>" .
+            "</label></p>";
+    }
+
+    function git_add_login_fields() {
+        git_render_captcha_fields('login');
     }
     add_action('login_form', 'git_add_login_fields');
-    add_action('register_form', 'git_add_login_fields');
-    function git_login_val(){
-        $sum = $_POST['sum'];
-        switch ($sum) {
-            case $_POST['num1'] + $_POST['num2']:
-                break;
-            case null:
-                wp_die('错误: 请输入验证码&nbsp; <a href="javascript:;" onclick="javascript:history.back();">返回上页</a>');
-                break;
-            default:
-                wp_die('错误: 验证码错误,请重试&nbsp; <a href="javascript:;" onclick="javascript:history.back();">返回上页</a>');
+
+    function git_add_register_fields() {
+        git_render_captcha_fields('register');
+    }
+    add_action('register_form', 'git_add_register_fields');
+
+    function git_validate_captcha($form_type) {
+        if (!git_get_option('git_admin_captcha')) return true;
+        if (strtoupper(isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '') !== 'POST') {
+            return true;
+        }
+        if (git_pay_rate_is_limited('captcha_fail', 0, '', 20)) {
+            return new WP_Error('captcha_rate_limited', '验证码尝试次数过多，请稍后再试。');
+        }
+        $challenge_id = isset($_POST['challenge_id']) && is_string($_POST['challenge_id']) ? sanitize_text_field(wp_unslash($_POST['challenge_id'])) : '';
+        $challenge_sig = isset($_POST['challenge_sig']) && is_string($_POST['challenge_sig']) ? sanitize_text_field(wp_unslash($_POST['challenge_sig'])) : '';
+        $sum = isset($_POST['sum']) && is_string($_POST['sum']) ? trim((string) wp_unslash($_POST['sum'])) : '';
+        if ($challenge_id === '' || $challenge_sig === '' || !hash_equals(git_captcha_signature($challenge_id, $form_type), $challenge_sig)) {
+            git_pay_rate_hit('captcha_fail', 0, '');
+            return new WP_Error('captcha_invalid', '验证码校验失败，请返回重试。');
+        }
+        $key = git_captcha_transient_key($challenge_id);
+        $data = get_transient($key);
+        delete_transient($key);
+        if (!is_array($data) || ($data['form'] ?? '') !== $form_type || (int) ($data['expires'] ?? 0) < time()) {
+            git_pay_rate_hit('captcha_fail', 0, '');
+            return new WP_Error('captcha_expired', '验证码已过期，请刷新页面重试。');
+        }
+        if ($sum === '' || !preg_match('/^\d+$/', $sum) || (int) $sum !== (int) $data['answer']) {
+            git_pay_rate_hit('captcha_fail', 0, '');
+            return new WP_Error('captcha_wrong', '验证码错误，请重试。');
+        }
+        return true;
+    }
+
+    function git_login_captcha_validate() {
+        if (!git_get_option('git_admin_captcha')) return;
+        if (strtoupper(isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '') !== 'POST') {
+            return;
+        }
+        $result = git_validate_captcha('login');
+        if (is_wp_error($result)) {
+            wp_die(esc_html($result->get_error_message()), '登录失败', array('response' => 403));
         }
     }
-    add_action('login_form_login', 'git_login_val');
-    add_action('register_post', 'git_login_val');
-}
-//限制每个ip的注册数量
-if (git_get_option('git_regist_ips')) {
-    function validate_reg_ips(){
-        global $err_msg;
-        $allow_time = git_get_option('git_regist_ips_num');
-        //每个IP允许注册的用户数
-        $allowed = true;
-        $ipsfile = ABSPATH . '/ips.txt';
-        $ips = file_get_contents($ipsfile);
-        $times = substr_count($ips, getIp());
-        if ($times >= $allow_time) {
-            $allowed = false;
-            $err_msg = "该IP注册用户超过上限，无法继续注册！";
+    add_action('login_form_login', 'git_login_captcha_validate');
+
+    function git_register_captcha_validate($user_login, $user_email, $errors) {
+        if (!git_get_option('git_admin_captcha')) return;
+        $result = git_validate_captcha('register');
+        if (is_wp_error($result) && is_object($errors) && method_exists($errors, 'add')) {
+            $errors->add($result->get_error_code(), $result->get_error_message());
         }
-        $ips = '';
-        return $allowed;
     }
-    add_filter('validate_username', 'validate_reg_ips', 10, 1);
-    function ip_restrict_errors($errors){
-        global $err_msg;
-        if (isset($errors->errors['invalid_username'])) {
-            $errors->errors['invalid_username'][0] = $err_msg;
+    add_action('register_post', 'git_register_captcha_validate', 10, 3);
+
+//限制每个IP的注册数量
+    function git_registration_ip_key() {
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : 'unknown';
+        return 'git_regip_' . substr(hash_hmac('sha256', $ip, wp_salt('auth')), 0, 32);
+    }
+
+    function git_registration_ip_reset() {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like('git_regip_') . '%'));
+    }
+
+    function git_registration_ip_reserve($limit) {
+        global $wpdb;
+        $limit = (int) $limit;
+        if ($limit < 1) {
+            return true;
+        }
+        $key = git_registration_ip_key();
+        $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '0', 'no')", $key));
+        $updated = $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value = CAST(option_value AS UNSIGNED) + 1 WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d", $key, $limit));
+        if ((int) $updated === 1) {
+            $GLOBALS['git_registration_ip_key'] = $key;
+            add_action('user_register', 'git_registration_ip_confirm', 1, 1);
+            add_action('shutdown', 'git_registration_ip_release_pending');
+            return true;
+        }
+        return false;
+    }
+
+    function git_registration_ip_confirm($user_id) {
+        if (!empty($GLOBALS['git_registration_ip_key'])) {
+            $GLOBALS['git_registration_ip_key'] = '';
+        }
+    }
+
+    function git_registration_ip_release_pending() {
+        if (empty($GLOBALS['git_registration_ip_key'])) {
+            return;
+        }
+        global $wpdb;
+        $key = (string) $GLOBALS['git_registration_ip_key'];
+        $GLOBALS['git_registration_ip_key'] = '';
+        $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value = GREATEST(CAST(option_value AS UNSIGNED) - 1, 0) WHERE option_name = %s", $key));
+    }
+
+    function git_registration_ip_errors($errors) {
+        if (!git_get_option('git_regist_ips')) return $errors;
+        if ($errors->has_errors()) {
+            return $errors;
+        }
+        $limit = (int) git_get_option('git_regist_ips_num');
+        if ($limit > 0 && !git_registration_ip_reserve($limit)) {
+            $errors->add('registration_ip_limit', '该IP注册用户超过上限，无法继续注册！');
         }
         return $errors;
     }
-    add_filter('registration_errors', 'ip_restrict_errors');
-    function update_reg_ips(){
-        $ipsfile = ABSPATH . '/ips.txt';
-        file_put_contents($ipsfile, getIp() . "\r\n", FILE_APPEND);
-    }
-    add_action('user_register', 'update_reg_ips');
-    function getIp(){
-        if (getenv("HTTP_CLIENT_IP") && strcasecmp(getenv("HTTP_CLIENT_IP"), "unknown")) {
-            $ip = getenv("HTTP_CLIENT_IP");
-        } else {
-            if (getenv("HTTP_X_FORWARDED_FOR") && strcasecmp(getenv("HTTP_X_FORWARDED_FOR"), "unknown")) {
-                $ip = getenv("HTTP_X_FORWARDED_FOR");
-            } else {
-                if (getenv("REMOTE_ADDR") && strcasecmp(getenv("REMOTE_ADDR"), "unknown")) {
-                    $ip = getenv("REMOTE_ADDR");
-                } else {
-                    if (isset($_SERVER['REMOTE_ADDR']) && $_SERVER['REMOTE_ADDR'] && strcasecmp($_SERVER['REMOTE_ADDR'], "unknown")) {
-                        $ip = $_SERVER['REMOTE_ADDR'];
-                    } else {
-                        $ip = "unknown";
-                    }
-                }
-            }
-        }
-        return $ip;
-    }
-}
+    add_filter('registration_errors', 'git_registration_ip_errors', 20, 1);

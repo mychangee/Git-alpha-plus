@@ -40,7 +40,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
 - [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
-- [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `include/server.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `tests/seed-hardening.php`, and `tests/test-hardening.php`.
+- [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `include/server.php`, `modules/excerpt.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `tests/seed-hardening.php`, and `tests/test-hardening.php`.
 - [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
 - [ ] Hold the review gate. PR1, PR2, PR3, and PR4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
 - [ ] Hold the review gate. PR0 and PR5 change no interaction and have no review gate.
@@ -301,6 +301,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Files.**
 
 - [ ] Edit `include/server.php`.
+- [ ] Edit `modules/excerpt.php`.
 - [ ] Edit `functions.php`.
 - [ ] Edit `pages/weauth.php`.
 - [ ] Edit `include/avatar.php`.

@@ -102,7 +102,7 @@ public static function pay($atts, $content = null) {
                 $notice .= '<div class="alert alert-info">';
                 $notice .= '<p style="color:red;">本段内容需要支付 ' . (int) $point . '金币查看</p>';
                 $notice .= '<p style="color:red;">您当前拥有 <em><strong>' . (int) $balance . '</strong></em> 金币，您的金币不足，请充值</p>';
-                $notice .= '<p><a class="lhb" href="' . esc_url(get_permalink(git_page_id('chongzhi'))) . '" target="_blank" rel="nofollow" data-original-title="立即充值" title="">立即充值</a></p>';
+                $notice .= '<p><a class="lhb" href="' . esc_url(git_page_url('chongzhi', home_url('/'))) . '" target="_blank" rel="nofollow" data-original-title="立即充值" title="">立即充值</a></p>';
                 $notice .= '</div>';
             } else {
                 $notice .= '<div id="pay_notice" class="alert alert-info">';
@@ -168,7 +168,7 @@ function pay_point() {
 		}
 		global $wp_query;
 		$curauth = $wp_query->get_queried_object();
-		$user_id = $curauth->ID;
+		$user_id = (is_object($curauth) && isset($curauth->ID)) ? (int) $curauth->ID : 0;
 		$points = Points::get_points_by_user( $user_id );
 		$output = '<table class="points_user_points_table">' .
 		'<tr>' .
@@ -183,14 +183,14 @@ function pay_point() {
 				foreach ( $points as $point ) {
 					$desc_td = '';
 					if ( $description && is_object( $point ) && isset( $point->description ) ) {
-						$desc_td = 	'<td>' . $point->description . '</td>';
+						$desc_td = 	'<td>' . esc_html( $point->description ) . '</td>';
 					}
-					if($point->points > 0){ $leibie = '充值';}elseif($point->points < 0){$leibie = '消费';}
+					if($point->points > 0){ $leibie = '充值';}elseif($point->points < 0){$leibie = '消费';}else{$leibie = '';}
 					$output .= '<tr>' .
-							'<td>' . $point->datetime . '</td>' .
-							'<td>' . $point->points . '</td>' .
-							'<td>' . $leibie . '</td>' .
-							'<td>' . $point->status . '</td>' .
+							'<td>' . esc_html( $point->datetime ) . '</td>' .
+							'<td>' . esc_html( $point->points ) . '</td>' .
+							'<td>' . esc_html( $leibie ) . '</td>' .
+							'<td>' . esc_html( $point->status ) . '</td>' .
 							$desc_td .
 							'</tr>';
 				}

@@ -1,5 +1,4 @@
 <?php
-error_reporting(E_ALL ^ E_NOTICE);//镇魔石，镇压一切魑魅魍魉！
 if ( !class_exists('myCustomFields') ) {
  
     class myCustomFields {
@@ -104,6 +103,9 @@ if ( !class_exists('myCustomFields') ) {
         */
         function displayCustomFields() {
             global $post;
+            if (!is_object($post) || empty($post->ID)) {
+                return;
+            }
             ?>
             <div class="form-wrap">
                 <?php
@@ -177,16 +179,18 @@ if ( !class_exists('myCustomFields') ) {
         * 保存自定义栏目数据
         */
         function saveCustomFields( $post_id, $post ) {
-            if ( !isset( $_POST[ 'my-custom-fields_wpnonce' ] ) || !wp_verify_nonce( $_POST[ 'my-custom-fields_wpnonce' ], 'my-custom-fields' ) )
+            if ( !isset( $_POST[ 'my-custom-fields_wpnonce' ] ) || !is_string( $_POST[ 'my-custom-fields_wpnonce' ] ) || !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST[ 'my-custom-fields_wpnonce' ] ) ), 'my-custom-fields' ) )
                 return;
-            if ( !current_user_can( 'edit_post', $post_id ) )
+            if ( !is_object( $post ) || !current_user_can( 'edit_post', $post_id ) )
                 return;
             if ( ! in_array( $post->post_type, $this->postTypes ) )
                 return;
             foreach ( $this->customFields as $customField ) {
                 if ( current_user_can( $customField['capability'], $post_id ) ) {
-                    if ( isset( $_POST[ $this->prefix . $customField['name'] ] ) && trim( $_POST[ $this->prefix . $customField['name'] ] ) ) {
-                        $value = $_POST[ $this->prefix . $customField['name'] ];
+                    $field_key = $this->prefix . $customField['name'];
+                    $raw_value = isset( $_POST[ $field_key ] ) && is_scalar( $_POST[ $field_key ] ) ? wp_unslash( $_POST[ $field_key ] ) : '';
+                    if ( trim( (string) $raw_value ) !== '' ) {
+                        $value = $raw_value;
                         // Auto-paragraphs for any WYSIWYG
                         if ( $customField['type'] == "wysiwyg" ) $value = wpautop( $value );
                         update_post_meta( $post_id, $this->prefix . $customField[ 'name' ], $value );

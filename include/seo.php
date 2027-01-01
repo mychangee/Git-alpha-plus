@@ -5,9 +5,11 @@ if (git_get_option('git_go')) {
     function git_go_url($content){
         preg_match_all('/<a(.*?)href="(.*?)"(.*?)>/', $content, $matches);
         if ($matches && !is_page('about')) {
+            $go_page_id = git_page_id('go');
+            $go_url = $go_page_id ? get_permalink($go_page_id) : '';
             foreach ($matches[2] as $val) {
-                if (strpos($val, '://') !== false && strpos($val, home_url()) === false && !preg_match('/\\.(jpg|jpeg|png|ico|bmp|gif|tiff)/i', $val)) {
-                    $content = str_replace("href=\"{$val}\"", "href=\"" . get_permalink(git_page_id('go')) . "?url={$val}\" ", $content);
+                if ($go_url && strpos($val, '://') !== false && strpos($val, home_url()) === false && !preg_match('/\\.(jpg|jpeg|png|ico|bmp|gif|tiff)/i', $val)) {
+                    $content = str_replace("href=\"{$val}\"", "href=\"" . esc_url(add_query_arg('url', $val, $go_url)) . "\" ", $content);
                 }
             }
         }
@@ -38,7 +40,7 @@ function deel_keywords() {
         $keywords = trim(wp_title('', false));
     }
     if ($keywords) {
-        echo "<meta name=\"keywords\" content=\"$keywords\">\n";
+        echo "<meta name=\"keywords\" content=\"" . esc_attr($keywords) . "\">\n";
     }
 }
 
@@ -50,8 +52,8 @@ function deel_description() {
     global $s, $post;
     $description = '';
     $blog_name = get_bloginfo('name');
-    $iexcerpt = $post->post_excerpt;
     if (is_singular()) {
+        $iexcerpt = isset($post->post_excerpt) ? $post->post_excerpt : '';
         if (!empty($iexcerpt)) {
             $text = $iexcerpt;
         } else {
@@ -79,7 +81,7 @@ function deel_description() {
         $description = $blog_name . "'" . trim(wp_title('', false)) . "'";
     }
     $description = mb_substr($description, 0, 220, 'utf-8');
-    echo "<meta name=\"description\" content=\"$description\">\n";
+    echo "<meta name=\"description\" content=\"" . esc_attr($description) . "\">\n";
 }
 //页面描述 d_description
 if (git_get_option('git_description')){
@@ -95,6 +97,7 @@ function tag_sort($a, $b) {
 }
 function tag_link($content) {
     global $match_num_min, $match_num_max;
+    $case = 'i';
     $posttags = get_the_tags();
     if ($posttags) {
         usort($posttags, "tag_sort");

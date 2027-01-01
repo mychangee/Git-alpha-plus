@@ -4,38 +4,46 @@
  */
 class Points {
 
+	private static function safe_order_by ( $order_by ) {
+		$allowed = array( 'point_id', 'user_id', 'datetime', 'description', 'status', 'points', 'type', 'ip', 'ipv6' );
+		return in_array( (string) $order_by, $allowed, true ) ? (string) $order_by : 'point_id';
+	}
+
+	private static function safe_order ( $order ) {
+		$order = strtoupper( (string) $order );
+		return in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC';
+	}
+
 	public static function get_points_by_user ( $user_id, $limit = null, $order_by = null, $order = null, $output = OBJECT, $offset = 0 ) {
 		global $wpdb;
-
-		$limit_str = '';
-		if ( isset( $limit ) && ( $limit !== null ) ) {
-			$limit_str = ' LIMIT ' . $offset . ' ,' . $limit;
+		$sql = 'SELECT * FROM ' . Points_Database::points_get_table( 'users' ) . ' WHERE user_id = %d';
+		$args = array( (int) $user_id );
+		if ( $order_by !== null ) {
+			$sql .= ' ORDER BY ' . self::safe_order_by( $order_by ) . ' ' . self::safe_order( $order );
 		}
-		$order_by_str = "";
-		if ( isset( $order_by ) && ( $order_by !== null ) ) {
-			$order_by_str = " ORDER BY " . $order_by;
+		if ( $limit !== null ) {
+			$sql .= ' LIMIT %d, %d';
+			$args[] = max( 0, (int) $offset );
+			$args[] = max( 0, (int) $limit );
 		}
-		$order_str = "";
-		if ( isset( $order ) && ( $order !== null ) ) {
-			$order_str = " " . $order;
-		}
-
-		$result = $wpdb->get_results('SELECT * FROM ' . Points_Database::points_get_table( 'users' ) . " WHERE user_id = '$user_id'" . $order_by_str . $order_str . $limit_str, $output );
-
-		return $result;
+		return $wpdb->get_results( $wpdb->prepare( $sql, $args ), $output );
 	}
 
 	public static function get_user_total_points ( $user_id, $status = null ) {
 		global $wpdb;
-
 		$result = 0;
-
-		$where_status = '';
 		if ( $status !== null ) {
-			$where_status = " AND status = '" . $status . "'";
+			$points = $wpdb->get_row( $wpdb->prepare(
+				'SELECT SUM(points) as total FROM ' . Points_Database::points_get_table( 'users' ) . ' WHERE user_id = %d AND status = %s',
+				(int) $user_id,
+				(string) $status
+			) );
+		} else {
+			$points = $wpdb->get_row( $wpdb->prepare(
+				'SELECT SUM(points) as total FROM ' . Points_Database::points_get_table( 'users' ) . ' WHERE user_id = %d',
+				(int) $user_id
+			) );
 		}
-		$points = $wpdb->get_row("SELECT SUM(points) as total FROM " . Points_Database::points_get_table( "users" ) . " WHERE user_id = '$user_id' " . $where_status);
-
 		if ( $points && ( $points->total !== NULL ) ) {
 			$result = $points->total;
 		}
@@ -44,14 +52,14 @@ class Points {
 
 	public static function get_users_total_points (  $limit = null, $order_by = null, $order = null, $status = null ) {
 		global $wpdb;
-
-		$where_status = '';
+		$sql = 'SELECT SUM(points) as total, user_id FROM ' . Points_Database::points_get_table( 'users' );
 		if ( $status !== null ) {
-			$where_status = " WHERE status = '" . $status . "'";
+			$sql .= ' WHERE status = %s';
+			$sql .= ' GROUP BY user_id';
+			return $wpdb->get_results( $wpdb->prepare( $sql, (string) $status ) );
 		}
-		$points = $wpdb->get_results("SELECT SUM(points) as total, user_id FROM " . Points_Database::points_get_table( "users" ) . $where_status . " GROUP BY user_id");
-
-		return $points;
+		$sql .= ' GROUP BY user_id';
+		return $wpdb->get_results( $sql );
 	}
 
 	/**
@@ -117,38 +125,27 @@ class Points {
 	 */
 	public static function get_points ( $limit = null, $order_by = null, $order = null, $output = OBJECT ) {
 		global $wpdb;
-
-		$where_str = " WHERE status != '" . POINTS_STATUS_REMOVED . "'";
-
-		$limit_str = "";
-		if ( isset( $limit ) && ( $limit !== null ) ) {
-			$limit_str = " LIMIT 0 ," . $limit;
+		$sql = 'SELECT * FROM ' . Points_Database::points_get_table( 'users' ) . ' WHERE status != %s';
+		$args = array( (string) POINTS_STATUS_REMOVED );
+		if ( $order_by !== null ) {
+			$sql .= ' ORDER BY ' . self::safe_order_by( $order_by ) . ' ' . self::safe_order( $order );
 		}
-		$order_by_str = "";
-		if ( isset( $order_by ) && ( $order_by !== null ) ) {
-			$order_by_str = " ORDER BY " . $order_by;
+		if ( $limit !== null ) {
+			$sql .= ' LIMIT 0, %d';
+			$args[] = max( 0, (int) $limit );
 		}
-		$order_str = "";
-		if ( isset( $order ) && ( $order !== null ) ) {
-			$order_str = " " . $order;
-		}
-
-		$result = $wpdb->get_results("SELECT * FROM " . Points_Database::points_get_table( "users" ) . $where_str . $order_by_str . $order_str . $limit_str, $output );
-
-		return $result;
+		return $wpdb->get_results( $wpdb->prepare( $sql, $args ), $output );
 	}
 
 	public static function get_point ( $point_id = null ) {
 		global $wpdb;
-
 		$result = null;
-
 		if ( isset( $point_id ) && ( $point_id !== null ) ) {
-
-			$points_id_str = " WHERE point_id = " . (int)$point_id;
-			$result = $wpdb->get_row("SELECT * FROM " . Points_Database::points_get_table( "users" ) . $points_id_str );
+			$result = $wpdb->get_row( $wpdb->prepare(
+				'SELECT * FROM ' . Points_Database::points_get_table( 'users' ) . ' WHERE point_id = %d',
+				(int) $point_id
+			) );
 		}
-
 		return $result;
 	}
 
@@ -158,7 +155,7 @@ class Points {
 		$values = array();
 		$values['status'] = POINTS_STATUS_REMOVED;
 
-		$rows_affected = $wpdb->update( Points_Database::points_get_table("users"), $values , array( 'point_id' => $point_id ) );
+		$rows_affected = $wpdb->update( Points_Database::points_get_table("users"), $values , array( 'point_id' => (int) $point_id ) );
 
 		if ( !$rows_affected ) {
 			$rows_affected = null;
@@ -199,7 +196,7 @@ class Points {
 			$values['ipv6'] = $info['ipv6'];
 		}
 
-		$rows_affected = $wpdb->update( Points_Database::points_get_table("users"), $values , array( 'point_id' => $point_id ) );
+		$rows_affected = $wpdb->update( Points_Database::points_get_table("users"), $values , array( 'point_id' => (int) $point_id ) );
 
 		if ( !$rows_affected ) { // insert
 			$rows_affected = null;

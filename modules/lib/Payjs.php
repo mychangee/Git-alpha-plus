@@ -17,6 +17,9 @@ class Payjs
         $this->mchid = $config['mchid'];
         $this->key   = $config['key'];
         $api_url     = isset($config['api_url']) ? $config['api_url'] : 'https://payjs.cn/api/';
+        if (!is_string($api_url) || strtolower((string) parse_url($api_url, PHP_URL_SCHEME)) !== 'https') {
+            throw new InvalidArgumentException('Payjs API URL must use https');
+        }
 
         $this->api_url_native  = $api_url . 'native';
         $this->api_url_cashier = $api_url . 'cashier';
@@ -85,19 +88,23 @@ class Payjs
 
     // 数据发送
 	public function post($data) {
+		if (strtolower((string) parse_url((string) $this->url, PHP_URL_SCHEME)) !== 'https') {
+			throw new InvalidArgumentException('Payjs API URL must use https');
+		}
 		$data   = $this->sign($data);
         $ch = curl_init();
-        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_URL, $this->url);
         curl_setopt($ch, CURLOPT_USERAGENT, 'HTTP CLIENT');
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
         curl_setopt($ch, CURLOPT_POST, 1);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         $rst = curl_exec($ch);
         curl_close($ch);
-        return json_decode($rst, true);
+        return is_string($rst) ? json_decode($rst, true) : null;
     }
 
 }
