@@ -1,0 +1,24 @@
+# Vendored front-end assets
+
+Retrieved 2027-01-01. Runtime pages reference only local copies.
+
+| File | Source URL | Upstream version | License | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `assets/vendor/qrious/4.0.2/qrious.min.js` | https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js | 4.0.2 | GPL-3.0 | `db99dcaf40a926181bce4522477c2efc5924f6c4b29111b6a97faea477c9528b` |
+| `assets/vendor/sweetalert/2.0.0/sweetalert.min.js` | https://cdn.jsdelivr.net/npm/sweetalert@2.0.0/dist/sweetalert.min.js | 2.0.0 | MIT | `287f9510b029a8c7e5e70cbe55119c0ffa1bf6caf8f79b9284e862b97fd1d048` |
+| `assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js` | https://cdn.jsdelivr.net/npm/jquery-snowfall@1.7.4/dist/snowfall.min.js | 1.7.4 | Apache (per npm package metadata) | `a77795877faf972b99b3600155871559e8232e08db3a853ee4841692208292b2` |
+| `assets/vendor/html5shiv/3.7.3/html5shiv.min.js` | https://cdn.jsdelivr.net/npm/html5shiv@3.7.3/dist/html5shiv.min.js | 3.7.3 | MIT/GPL2 (per file header) | `f6e0283561ddb33b140e14977ffad57163aa28f7e2e7ff15e51e1475b6657b60` |
+| `assets/vendor/jquery/1.8.3/jquery.min.js` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/js/jquery-1.8.3.min.js | 1.8.3 | MIT | `ba6eda7945ab8d7e57b34cc5a3dd292fa2e4c60a5ced79236ecf1a9e0f0c2d32` |
+| `assets/vendor/share/share.js` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/static/api/js/share.js?v=89860593.js | local compatibility replacement (original integration v89860593) | Local implementation; no upstream file retained | `336d66164e65d394bd62fe2bd2eae675c1711a833218ec2bf6d316ebaa3e02bd` |
+| `assets/vendor/avatars/avatar-1.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/1.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `4b2cfae7c33bda2f60060075a9c5327d2f7212a1f88ca8adff32c5a2a1f5f60d` |
+| `assets/vendor/avatars/avatar-2.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/2.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `ed7c5908aa0529a80ad086695b8c50aee2434c090ab03a773e893eb61862fe3c` |
+| `assets/vendor/avatars/avatar-3.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/3.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `8b4ff00701c978e8356d379b8981665dcecd62fa3f2002751c4b4f055d0c7e6f` |
+| `assets/vendor/avatars/avatar-4.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/4.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `3fae2d1fed4c5ea7029bf1896d3f56ab72bfc0d0b5829461bdecdcb02a0daedc` |
+| `assets/vendor/avatars/avatar-5.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/5.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `b95440006ae90245ec55d98532f5e87c8d8acf4af5707fbf82c2dd4a4f79085d` |
+| `assets/vendor/avatars/avatar-6.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/6.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `4129d92754e4124754cf199e68e3fe181317464eba6cb121fe60a5d5bfedd7d0` |
+| `assets/vendor/avatars/avatar-7.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/7.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `c2665f9befab10d2a9a318cf04465ec57ab20f2e103d3561a26945ba84c28d28` |
+| `assets/vendor/avatars/avatar-8.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/8.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `cfecfb195f0afb49748e1fdf264b16c6060e938b55dcb0a4d1816503180c3d14` |
+| `assets/vendor/avatars/avatar-9.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/9.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `265462bf3550e3420ea56ebf8cbb14d4c57bddae59131eecfe7dbc477eba067c` |
+| `assets/vendor/avatars/avatar-10.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/10.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `81412b8e4b951625689d4bb25f446617f00c877b92d899a28bb837ad0bbc2de5` |
+| `assets/vendor/avatars/avatar-11.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/11.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `efc28c7efb8e4d663fa376c8bf491fca4f33529bba5d2f6423e3fdd47a307be9` |
+| `assets/vendor/avatars/avatar-12.jpg` | https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/avatar/12.jpg | 1-12 set | Upstream repository declares no license; retained from the theme original avatar source | `d3527a8c4e999aa05723c79f100a10969d667c5ea56668592716eed45a130ad7` |

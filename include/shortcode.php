@@ -159,12 +159,14 @@ function ton($atts, $content = null) {
 add_shortcode('fanctdl', 'ton');
 //代码演示短代码
 function git_demo($atts, $content = null) {
-    return '<a class="lhb" href="' . get_permalink(git_page_id('demo')) . '?pid=' . get_the_ID() . '" target="_blank" rel="nofollow">' . $content . '</a>';
+    $url = add_query_arg('pid', get_the_ID(), git_page_url('demo'));
+    return '<a class="lhb" href="' . esc_url($url) . '" target="_blank" rel="nofollow">' . $content . '</a>';
 }
 add_shortcode('demo', 'git_demo');
 //下载单页短代码
 function git_download($atts, $content = null) {
-    return '<a class="lhb" href="' . get_permalink(git_page_id('download')) . '?pid=' . get_the_ID() . '" target="_blank" rel="nofollow">' . $content . '</a>';
+    $url = add_query_arg('pid', get_the_ID(), git_page_url('download'));
+    return '<a class="lhb" href="' . esc_url($url) . '" target="_blank" rel="nofollow">' . $content . '</a>';
 }
 add_shortcode('download', 'git_download');
 /* 短代码信息框 完毕*/
@@ -300,22 +302,26 @@ function git_insert_posts($atts, $content = null) {
 add_shortcode('neilian', 'git_insert_posts');
 //给文章加外链短代码
 function git_external_posts($atts, $content = null) {
-    $result = curl_post($content) ['data'];
-    $title = preg_match('!<title>(.*?)</title>!i', $result, $matches) ? $matches[1] : '我是标题我是标题我是标题我是标题我是标题我是标题我是标题';
-    $tags = get_meta_tags($content);
-    $description = $tags['description'];
+    $url = trim((string) $content);
+    $meta = git_external_link_meta($url);
+    $title = isset($meta['title']) ? $meta['title'] : '我是标题我是标题我是标题我是标题我是标题我是标题我是标题';
+    $description = isset($meta['description']) ? $meta['description'] : '';
     $imgpath = GIT_URL . '/assets/img/pic/' . mt_rand(1, 12) . '.jpg';
     global $post;
     $contents = '';
-    setup_postdata($post);
-    $contents.= '<div class="neilian wailian"><div class="fll"><a target="_blank" href="' . $content . '" class="fll linkss"><i class="fa fa-link fa-fw"></i>  ';
-    $contents.= $title;
+    if ($post) {
+        setup_postdata($post);
+    }
+    $contents.= '<div class="neilian wailian"><div class="fll"><a target="_blank" href="' . esc_url($url) . '" class="fll linkss"><i class="fa fa-link fa-fw"></i>  ';
+    $contents.= esc_html($title);
     $contents.= '</a><p class="note">';
-    $contents.= $description;
-    $contents.= '</p></div><div class="frr"><a target="_blank" href="' . $content . '"><img src=';
-    $contents.= $imgpath;
+    $contents.= esc_html($description);
+    $contents.= '</p></div><div class="frr"><a target="_blank" href="' . esc_url($url) . '"><img src=';
+    $contents.= esc_url($imgpath);
     $contents.= ' class="neilian-thumb"></a></div></div>';
-    wp_reset_postdata();
+    if ($post) {
+        wp_reset_postdata();
+    }
     return $contents;
 }
 if (function_exists('curl_init')) {
@@ -376,13 +382,13 @@ function pay_nologin($atts, $content = '') {
     $price_display = number_format($price / 100, 2, '.', '');
     $notice = '';
     $notice .= '<style type="text/css">.sbtn{border:0;border-radius:4px;cursor:pointer;display:inline-block;font-size:15px;font-weight:600;letter-spacing:1px;line-height:36px;outline:0;padding:0 18px;text-align:center;text-transform:uppercase;position:relative}.sbtn:hover{transition:all .3s ease-in-out}.sbtn--secondary{background-color:#1dc9b7;color:#fff}.sbtn--secondary:hover{background-color:#18a899}.content-hide-tips{padding:40px 20px 20px;border:1px dashed #ccc;margin:20px 0 40px;background-color:#f6f6f6;border-radius:4px;position:relative}.content-hide-tips .fa-lock{font-size:30px;right:10px;top:5px;font-style:normal;color:#ccc;position:absolute;z-index:1}.content-hide-tips .rate{left:10px;top:5px;position:absolute;z-index:1;font-weight:500;margin:10px}.content-hide-tips .login-false{text-align:center}.content-hide-tips .coin{display:block;text-align:center;margin-top:10px;margin-bottom:10px}.content-hide-tips .coin span{padding:4px 18px;background-color:#fff;color:#f0ad4e;line-height:1;border-radius:20px;font-size:13px;border:1px solid #f0ad4e}.content-hide-tips .t-c{text-align:center;font-size:13px}.content-hide-tips .red{color:#ff3b41}.pc-button{margin:0 auto;text-align:center}.label{display:inline;padding:.2em .6em .3em;font-size:75%;font-weight:700;line-height:1;color:#fff;text-align:center;white-space:nowrap;vertical-align:baseline;border-radius:.25em}.label:empty{display:none}.label-warning{background-color:#f0ad4e}.swal-button{line-height: normal;}.swal-footer{text-align:center;}</style>';
-    wp_enqueue_script('qrious', 'https://cdn.bootcss.com/qrious/4.0.2/qrious.min.js', false, '1.0', true);
+    git_enqueue_vendor_script('qrious');
     wp_enqueue_script('pay', GIT_URL . '/assets/js/pay.js', array('jquery'), '1.0', true);
     wp_localize_script('pay', 'gitPay', array(
         'url' => admin_url('admin-ajax.php'),
         'nonce' => wp_create_nonce('git_pay_nonce'),
     ));
-    wp_enqueue_script('sweetalert', 'https://cdn.bootcss.com/sweetalert/2.0.0/sweetalert.min.js', false, '1.0', true);
+    git_enqueue_vendor_script('sweetalert');
     $notice .= '<div id="hide_notice" class="content-hide-tips"><i class="fa fa-lock"></i><span class="rate label label-warning">付费查看内容</span>';
     $notice .= '<div class="login-false">当前隐藏内容需要支付<div class="coin"><span class="label label-warning">' . esc_html($price_display) . '元</span></div></div>';
     $notice .= '<p class="t-c">已有<span class="red">' . (int) $pay_count . '</span>人支付</p>';

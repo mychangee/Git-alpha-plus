@@ -57,6 +57,7 @@ fi
 wp config set WP_DEBUG true --raw >/dev/null
 wp config set WP_DEBUG_LOG /var/www/html/wp-content/debug.log >/dev/null
 wp config set WP_DEBUG_DISPLAY false --raw >/dev/null
+wp config set DISABLE_WP_CRON true --raw >/dev/null
 
 for _ in $(seq 1 60); do
   if curl -sS -o /dev/null "http://127.0.0.1:${WP_PORT}/wp-login.php" >/dev/null 2>&1; then
@@ -86,6 +87,9 @@ if dc exec -T wpcli test -f /var/www/html/wp-content/themes/Git-alpha/tests/seed
 fi
 if dc exec -T wpcli test -f /var/www/html/wp-content/themes/Git-alpha/tests/seed-hardening.php >/dev/null 2>&1; then
   wp eval-file /var/www/html/wp-content/themes/Git-alpha/tests/seed-hardening.php >/dev/null
+fi
+if dc exec -T wpcli test -f /var/www/html/wp-content/themes/Git-alpha/tests/seed-performance.php >/dev/null 2>&1; then
+  wp eval-file /var/www/html/wp-content/themes/Git-alpha/tests/seed-performance.php >/dev/null
 fi
 
 printf 'smoke: ready\n' > /tmp/wordpress-setup.log

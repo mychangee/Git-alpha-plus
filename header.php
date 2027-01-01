@@ -52,7 +52,6 @@ echo $sr_1
 echo $sr_2
 ?>]}
 </script>
-<!--[if lt IE 9]><script src="https://cdn.bootcss.com/html5shiv/r29/html5.min.js"></script><![endif]-->
 <script>
 var ajax={get:function(t,e){var s=new XMLHttpRequest||new ActiveXObject("Microsoft,XMLHTTP");s.open("GET",t,!0),s.onreadystatechange=function(){(4==s.readyState&&200==s.status||304==s.status)&&e.call(this,s.responseText)},s.send()},post:function(t,e,s){var n=new XMLHttpRequest||new ActiveXObject("Microsoft,XMLHTTP");n.open("POST",t,!0),n.setRequestHeader("Content-Type","application/x-www-form-urlencoded"),n.onreadystatechange=function(){4!=n.readyState||200!=n.status&&304!=n.status||s.call(this,n.responseText)},n.send(e)}};function setCookie(e,t,o){var i=new Date;i.setDate(i.getDate()+o),document.cookie=e+"="+escape(t)+(null==o?"":";expires="+i.toGMTString())};function getCookie(e){var t,n=new RegExp("(^| )"+e+"=([^;]*)(;|$)");return(t=document.cookie.match(n))?t[2]:null};
 </script>
@@ -239,7 +238,7 @@ if (git_get_option('git_sign_b')) {
                         echo '';
                         }else{/*如果不是管理员的话就..*/
                         $wx_login = get_user_meta($uid, 'wx_openid', true);
-                        if (!empty($wx_login)) echo '<i class="fa fa-lock"></i> <a href="'.esc_url(get_permalink(git_page_id('weauth'))).'">绑定微信</a>';
+                        if (!empty($wx_login)) echo '<i class="fa fa-lock"></i> <a href="'.esc_url(git_page_url('weauth')).'">绑定微信</a>';
                         echo '<i class="fa fa-user"></i> <a target="_blank" href="'.esc_url(get_author_posts_url( $uid )).'">' . $u_name . '</a>';
                         echo '&nbsp;&nbsp;<i class="fa fa-power-off"></i> ';
                         echo wp_loginout();

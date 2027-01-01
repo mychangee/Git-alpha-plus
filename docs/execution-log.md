@@ -164,3 +164,34 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - `/tmp/pr4-review/pr4-captcha-valid.png`
   - `/tmp/pr4-review/pr4-ip-limit.png`
   - `/tmp/pr4-review/pr4-review.mp4` (36.5 seconds, 1280x720)
+
+## PR5 verification
+
+- Date: 2027-01-01
+- Branch: `pr5-performance`
+- Files changed: `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/chongzhi.php`, `pages/topics.php`, `include/shortcode.php`, `assets/vendor/**`, `tests/mu-plugins/test-capture.php`, `tests/setup-wp.sh`, `tests/seed-performance.php`, `tests/test-performance.php`, `docs/execution-log.md`
+- Async layer: `git_async_schedule()` uses deterministic `<job>:<object_id>` keys, an `INSERT IGNORE` option lock for atomic dedupe, `time()` first scheduling, WordPress HTTP API callbacks with five-second timeouts, retry metadata (`attempts`, `last_error`, `next_retry`), three retries with 60/120/240 second backoff, and cleanup on success or final failure. Weibo, Baidu submit, Baidu record, ServerChan, Bing background, external link metadata, and forced theme update checks use this layer.
+- Synchronous remote calls removed from `single.php` Baidu record display, `post_to_sina_weibo()`, `Git_Baidu_Submit()`, `sc_send()`, `git_external_posts`, and `custom_login_head()`. `baidu_record()` reads cached meta only and schedules checks.
+- Test harness WP-Cron mode is recorded as `DISABLE_WP_CRON=true` in `tests/setup-wp.sh`, so lanes execute scheduled work explicitly with `wp cron event run --due-now`. `tests/mu-plugins/test-capture.php` reads the shared `/var/www/mail/wordpress-http-stubs.json` only when `active` is true, keeps the `/tmp/wordpress-http-stubs.json` fallback, logs requests to `/var/www/mail/wordpress-http-log.jsonl`, and disables comment flood filters for performance probes only.
+- Asset handling: `qrious` 4.0.2, `sweetalert` 2.0.0, `jquery-snowfall` 1.7.4, `html5shiv` 3.7.3, `jquery` 1.8.3, and local compatibility `share.js` are vendored under `assets/vendor/**` with source URLs, versions, licenses, SHA-256 hashes, and retrieval date in `assets/vendor/MANIFEST.md`. Random avatars use 12 local files under `assets/vendor/avatars/` selected deterministically by hash. The default `git_jqcdn_upai` branch now points to the local jQuery copy, `footer.php` loads local share.js, and no PHP file references `cdn.bootcss.com` or jsDelivr.
+- PHP lint: `bash tests/smoke.sh --lint` exited 0; all theme PHP files passed `php -l`.
+- Smoke: `bash tests/smoke.sh` printed `smoke: ok (warnings=0)`.
+- Unit: `tests/test-performance.php` printed `test-performance: ok`; regressions `tests/test-hardening.php`, `tests/test-weauth.php`, and `tests/test-payments.php` printed `ok`.
+- Unit coverage: active/inactive shared stub file and legacy fallback; atomic async dedupe, success cleanup, retry metadata; email-hash author count transient and prepared SQL; widget cache version changes on `save_post`, `comment_post`, and comment status change plus widget key versioning; batch admin points/comments matching per-user queries; external shortcode cached render with no HTTP and one scheduled fetch; Bing cache miss/hit/invalid/valid paths; forced update option consumption, async check timestamp, metadata stub request, automatic transient filter removal; compression empty/small/large/marker buffers; `tag_link` regex metacharacter quoting; attachment defaults one-time upgrade; local deterministic avatar and vendored asset files; removal of `get_Yunluo_Notice`.
+- Live lanes under `python3 /tmp/opencode/pr5_lanes.py`: all 10 passed; results in `/tmp/swarm-pr5/results.json`.
+  - Lane 1: trunk and head both published and rendered the post; `/tmp/swarm-pr5/worker-1/pr5-regression-publish.png`.
+  - Lane 2: REST publish returned `201` in `177.9 ms`, rendered post returned `156.2 ms` with delayed external shortcode, and due cron completed Weibo/Baidu/external work; `/tmp/swarm-pr5/worker-2/pr5-async-publish.png`.
+  - Lane 3: comment POST returned `302` in `99.3 ms` with ServerChan delayed ten seconds; due cron hit ServerChan stub; `/tmp/swarm-pr5/worker-3/pr5-async-comment.png`.
+  - Lane 4: forced update themes screen returned `200` in `334.9 ms`, consumed the force option, and cron recorded last-check time and one metadata stub request; `/tmp/swarm-pr5/worker-4/pr5-updates-screen.png`.
+  - Lane 5: admin users list and search list returned `200` with `42` vs `43` queries (constant within screen overhead), grouped points and comments queries present (`2` each); `/tmp/swarm-pr5/worker-5/pr5-users-list.png`.
+  - Lane 6: author A commenter showed `vip2`, author B commenter showed `vip1`; `/tmp/swarm-pr5/worker-6/pr5-author-cache.png`.
+  - Lane 7: head made zero `cdn.bootcss.com`/jsDelivr requests while trunk made `10`; home pixel diff effectively zero (`72/3989760` pixels), single diff `0.19%` limited to avatar image identity; `/tmp/swarm-pr5/worker-7/pr5-assets-network.png`.
+  - Lane 8: warming widget cache, publishing a post, and re-rendering showed the new post and cache version changed; `/tmp/swarm-pr5/worker-8/pr5-widget-refresh.png`.
+  - Lane 9: deploy upgrade set `center`/`file`/`full` and version `1`, then preserved a later `left` alignment without re-applying; `/tmp/swarm-pr5/worker-9/pr5-image-defaults.png`.
+  - Lane 10: home, single, search, widget, and login page all returned `200`, login in `47.9 ms` with `Bing_img` cleared once, and `debug.log` had `warnings=0`, `fatals=0`, `undefined=0`; `/tmp/swarm-pr5/worker-10/pr5-debug-log.png`.
+- Performance under `python3 /tmp/opencode/pr5_perf.py` with shared stubs active and ten-second delays, 20 interleaved trunk/head requests, result `/tmp/swarm-pr5/perf.json`:
+  - Single post TTFB p95 trunk `45.48 ms`, head `47.28 ms`, ratio `1.04` (`<= 1.2`).
+  - Comment POST head p95 `1121.56 ms`, max `1122.51 ms`; trunk p95 `1796.25 ms`; head stayed under three seconds. Head has one occasional spike from PHP startup but still under rule.
+  - Admin users list queries: head default `45`, head search `42`, constant within screen overhead; grouped points/comments queries present; trunk default baseline `79`.
+  - External theme script/style requests: head `0`, trunk `10`.
+- Local harness changes: `DISABLE_WP_CRON=true` set in setup for deterministic due-now lanes; `tests/seed-performance.php` idempotently creates 20 users (18 subscribers plus 2 authors), posts, comments, points, sidebar widget cache, options, and inactive shared stub definitions; temporary trunk reference `/tmp/pr5-trunk-theme` and container `git-alpha-pr5-trunk` were used for comparison and removed after verification.

@@ -24,10 +24,7 @@ class ThemeUpdateChecker {
 
 	public function installHooks(){
 
-		if ( $this->enableAutomaticChecking ){
-			add_filter('pre_set_site_transient_update_themes', array($this, 'onTransientUpdate'));
-		}
-
+		// Automatic checks are driven by the theme async/scheduled update path instead of transient writes.
 		//Insert our update info into the update list maintained by WP.
 		add_filter('site_transient_update_themes', array($this,'injectUpdate'));
 
@@ -42,7 +39,7 @@ class ThemeUpdateChecker {
 		$queryArgs = apply_filters(self::$filterPrefix.'query_args-'.$this->theme, $queryArgs);
 
 		$options = array(
-			'timeout' => 50, //seconds
+			'timeout' => 5, //seconds
 		);
 		$options = apply_filters(self::$filterPrefix.'options-'.$this->theme, $options);
 
@@ -96,9 +93,11 @@ class ThemeUpdateChecker {
 		$state->lastCheck = time();
 		$state->checkedVersion = $this->getInstalledVersion();
 		update_option($this->optionName, $state); //Save before checking in case something goes wrong
+		update_option('git_theme_update_last_check', time(), false);
 
 		$state->update = $this->requestUpdate();
 		update_option($this->optionName, $state);
+		update_option('git_theme_update_last_check', time(), false);
 	}
 
 	public function onTransientUpdate($value){
