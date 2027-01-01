@@ -40,7 +40,7 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
 - [ ] Hold the file boundaries. PR3 touches only `include/server.php`, `functions.php`, `pages/weauth.php`, `include/avatar.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `docs/weauth-protocol-findings.md`, `tests/fixtures/weauth-callback.json`, `tests/seed-weauth.php`, and `tests/test-weauth.php`.
-- [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, and `tests/test-hardening.php`.
+- [ ] Hold the file boundaries. PR4 touches only `include/user.php`, `include/email.php`, `include/server.php`, `functions.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `include/seo.php`, `single.php`, `pages/sitemap.php`, `comments.php`, `admin/theme-widgets.php`, `admin/theme-metabox.php`, `admin/options-config.php`, `tests/setup-wp.sh`, `tests/seed-hardening.php`, and `tests/test-hardening.php`.
 - [ ] Hold the file boundaries. PR5 touches only `include/server.php`, `functions.php`, `include/optimization.php`, `include/user.php`, `include/avatar.php`, `include/seo.php`, `modules/updates.php`, `header.php`, `footer.php`, `single.php`, `pages/weauth.php`, `pages/chongzhi.php`, `include/shortcode.php`, `assets/vendor/**`, and `tests/test-performance.php`.
 - [ ] Hold the review gate. PR1, PR2, PR3, and PR4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
 - [ ] Hold the review gate. PR0 and PR5 change no interaction and have no review gate.
@@ -387,6 +387,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 - [ ] Edit `include/user.php`.
 - [ ] Edit `include/email.php`.
+- [ ] Edit `include/server.php`.
 - [ ] Edit `functions.php`.
 - [ ] Edit `modules/lib/class-points.php`.
 - [ ] Edit `modules/lib/class-points-admin.php`.
@@ -398,43 +399,48 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 - [ ] Edit `comments.php`.
 - [ ] Edit `admin/theme-widgets.php`.
 - [ ] Edit `admin/theme-metabox.php`.
+- [ ] Edit `admin/options-config.php`.
+- [ ] Edit `tests/setup-wp.sh`.
+- [ ] Create `tests/seed-hardening.php`.
 - [ ] Create `tests/test-hardening.php`.
 
 **Build.**
 
-- [ ] Replace the hidden-field login captcha with a server-side transient answer keyed by a signed cookie or nonce and verify it in `login_form_login` and `register_post`.
-- [ ] Replace the `X-Forwarded-For` and flat file IP registration limit with `$_SERVER['REMOTE_ADDR']` and atomic option or transient increments guarded by `registration_errors`.
-- [ ] Remove plaintext passwords from `git_register_mail` and the failed-login notification, and guard every direct `$_POST` read in `include/user.php` and `include/email.php`.
-- [ ] Move the `comment_mail_notify` column check and `ALTER TABLE` out of `comment_mail_notify()` into a versioned upgrade routine, and use `$wpdb->prepare()` for the per-comment flag update in `include/email.php`.
-- [ ] Enable SSL peer verification and a bounded timeout in the `curl_post()` helper in `functions.php`.
-- [ ] Fix `git_registration_redirect` to define `$redirect_url` for every branch, use a reachable custom URL condition, and remove undefined `$user_id`.
-- [ ] Use `hash_equals` for `git_login_protection` and return early when its query key is missing.
-- [ ] Port the selected PHP 8 warning fixes inside PR4-owned files from the `Git-alpha-tmp/Git-alpha-12.4.1` snapshot, covering breadcrumb category checks, `git_page_id` null handling, taxonomy meta array checks, single post category checks, `sitemap` argument removal, comment counter initialization, SEO excerpt scope, and undefined `$case`. Files owned by PR1 and PR3 handle their own warnings.
-- [ ] Replace `error_reporting(E_ALL ^ E_NOTICE)` in `theme-metabox.php` and `theme-widgets.php` with proper initialization and guards.
-- [ ] Add live-lane fixture setup in `tests/test-hardening.php` to enable the captcha, registration IP limit, welcome email, and login failure notification options for the PR4 flows.
-- [ ] Convert direct SQL interpolation in the points classes, points admin search, points shortcode, `git_check`, and `git_page_id` to `$wpdb->prepare()`, cast numeric ids and limits, and whitelist order and orderby fields.
-- [ ] Escape dynamic values at output boundaries in `functions.php`, `single.php`, and theme widget markup with `esc_html`, `esc_attr`, and `esc_url` while keeping intentional HTML option outputs unchanged.
-- [ ] Remove `CURLOPT_PROTOCOLS` from `Payjs.php` and enable SSL peer verification.
+- [ ] Replace the hidden-field login captcha with a server-side transient answer keyed by a signed HttpOnly cookie or one-time nonce. Generate the question on `login_form` and `register_form`, bind the transient to the form type, consume it once on failure or success, and verify it only on POST requests in `login_form_login` and `register_post` before `wp_signon` or registration proceeds. The GET login and registration pages must render normally when captcha is enabled, unlike the legacy `login_form_login` hook that currently runs on GET. Reject forged `num1`, `num2`, or `sum` fields without trusting any client-supplied operand.
+- [ ] Replace the `X-Forwarded-For` and `ips.txt` registration limit with `$_SERVER['REMOTE_ADDR']` and a per-IP counter stored in the database. Use a single atomic conditional SQL reservation keyed by a hash of the real remote address inside `registration_errors` so concurrent requests cannot both pass the limit, release or roll back the reservation when registration fails, and expose a small reset helper used by live-lane fixtures.
+- [ ] Remove plaintext passwords from `git_register_mail` and `git_login_failed_notify`, and guard every direct `$_POST`, `$_REQUEST`, and server-array read in `include/user.php` and `include/email.php`, including registration extras, reset-password message, media-library query guards, login-failed notifications, and comment newsletter fields. Replace missing values with safe defaults so normal login and registration flows do not emit warnings.
+- [ ] Move the `comment_mail_notify` column check and `ALTER TABLE` out of `comment_mail_notify()` into a versioned `after_setup_theme` upgrade routine guarded by an option version. Keep the routine active for existing sites even when the mail notification option is off, use `$wpdb->prepare()` for the per-comment flag update, and guard missing parent comments before reading `comment_mail_notify`.
+- [ ] Enable SSL peer and host verification, a bounded connect timeout, and the existing total timeout in the `curl_post()` helper. Add an error fallback in `custom_login_head()` in `include/server.php` so a failed Bing response uses the existing cache or a static fallback image instead of emitting warnings on the login page.
+- [ ] Fix `git_registration_redirect` to define `$redirect_url` in every branch, use the `git_redirect_customurl` option value for the custom URL branch instead of the duplicated profile condition, and stop reading undefined `$user_id` by using the current login user or a home fallback.
+- [ ] Use `hash_equals()` for `git_login_protection()` after a safe query-key lookup. Reject a missing or wrong key with `wp_die()` instead of returning early or bypassing the gate. Keep the protection inactive when `git_admin` is not enabled and avoid direct undefined `$_GET` reads.
+- [ ] Port the actual PHP 8 fixes present in the `Git-alpha-tmp/Git-alpha-12.4.1` snapshot for PR4-owned files, covering the `functions.php` breadcrumb category guards and taxonomy meta array guards, the `single.php` category guard, the `include/seo.php` excerpt scope and `$case` initialization, the `pages/sitemap.php` `wp_page_menu()` argument removal, the `comments.php` `$comment_i` initialization, and the `admin/theme-widgets.php` title fallback and output initialization. Files where the snapshot matches current code, including `include/user.php`, `include/email.php`, `modules/lib/class-points.php`, `modules/lib/class-points-admin.php`, and `admin/theme-metabox.php`, still receive manual guards.
+- [ ] Remove `error_reporting(E_ALL ^ E_NOTICE)` from `admin/theme-metabox.php`, initialize or guard undefined metabox values, and initialize widget defaults in `admin/theme-widgets.php`. Do not rely on `admin/theme-widgets.php` retaining an `error_reporting` line because the current file no longer has one; guard the actual `$title` fallback and `$output = $before_widget` initialization instead.
+- [ ] Add live-lane fixture setup in `tests/seed-hardening.php` to enable the welcome email and login failure notification options, configure deterministic captcha and IP-limit toggles, preserve existing theme options, and provide reset helpers for the IP counter and captcha state. Update `tests/setup-wp.sh` to run `tests/seed-hardening.php` after the existing seeds. Lane 1 must run with captcha and IP limit disabled so trunk can render and submit its legacy login and registration pages; lanes 2 through 6 enable those options through the fixture helpers before their flows. Make the seed idempotent.
+- [ ] Convert direct SQL interpolation in the points classes, points admin search, points shortcode, `git_page_id`, and `git_check` to `$wpdb->prepare()`, cast numeric ids and limits, and whitelist order and orderby fields. Add a `meta_key` constraint for `_wp_page_template` in `git_page_id` and return `0` when no row exists. Remove the unused `git_check()` helper if no callers remain after PR2, or convert it to a prepared `$wpdb->get_col()` call with an explicit return contract. Update the points admin order search away from the removed `E20` prefix when matching order ids.
+- [ ] Escape dynamic values at output boundaries in `functions.php`, `single.php`, `pages/sitemap.php`, `comments.php`, and theme widget markup with `esc_html`, `esc_attr`, and `esc_url` while keeping intentional HTML option outputs unchanged. Update the IP registration option description in `admin/options-config.php` because the limit no longer writes `ips.txt`.
+- [ ] Remove `CURLOPT_PROTOCOLS` from `modules/lib/Payjs.php`, enable SSL peer and host verification, set a bounded timeout, and keep the signed request payload intact. Ensure the Payjs request path is testable against a loopback self-signed HTTPS stub that the unit test starts locally.
 
 **You see.**
 
-- [ ] A forged captcha hidden field cannot log in; only the server-issued answer passes.
-- [ ] Re-registering from a different `X-Forwarded-For` header still counts against the real remote address.
-- [ ] Registration and failed-login emails contain no plaintext password.
+- [ ] A forged captcha hidden field cannot log in; only the server-issued answer passes, and the answer transient is consumed once.
+- [ ] Re-registering from a different `X-Forwarded-For` header still counts against the real remote address, and the IP counter can be reset only by the explicit fixture helper.
+- [ ] Registration and failed-login emails contain no plaintext password and no undefined local form fields.
+- [ ] The comment mail notification column is installed by the versioned upgrade routine, and comment posting no longer runs schema checks.
 - [ ] Every edited PHP file reports `No syntax errors detected` under PHP 8.2 lint.
-- [ ] The seeded smoke pages produce zero PHP warnings in `debug.log`.
+- [ ] The seeded smoke pages and admin options page produce zero PHP warnings and zero fatal errors in `debug.log`.
+- [ ] The Payjs request rejects an untrusted self-signed HTTPS stub and keeps a bounded timeout.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Add `tests/test-hardening.php` and run `wp eval-file tests/test-hardening.php`. Assert captcha answer acceptance and rejection, IP limit blocks the real remote address, SQL helper rejects an injection string, `git_page_id` returns 0 when missing, the hardened output helpers escape quotes, and the Payjs request rejects an untrusted self-signed HTTPS stub.
+- [ ] Add `tests/test-hardening.php` and run `wp eval-file tests/test-hardening.php`. Assert GET login and registration pages render with captcha enabled without `wp_die`, server captcha answer acceptance, rejection, one-time consumption, and forged hidden-field rejection, IP limit counting against the real remote address with a spoofed `X-Forwarded-For` header and reset after the fixture helper, `git_page_id` returning `0` for missing and injected slugs, `$wpdb->prepare()`-based query handling rejecting an injection string through the converted point and page lookups, quote-containing dynamic values escaped in the edited widget and single output paths, comment mail notification migration and prepared update behavior, and the Payjs request rejecting a locally started self-signed HTTPS stub. Clean up test users, options, counters, and the temporary stub process so PR4 live lanes keep their seeded state.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
-- [ ] Lane 1. Regression lane against trunk. Run registration and login at trunk and head with valid credentials. Save `pr4-regression-login.png`. Pass when both reach the dashboard.
-- [ ] Lane 2. Submit a login with a forged hidden captcha answer. Save `pr4-captcha-forged.png`. Pass when login is rejected.
+- [ ] Lane 1. Regression lane against trunk with captcha and IP limit disabled. Run registration and login at trunk and head with valid credentials. Save `pr4-regression-login.png`. Pass when both reach the dashboard. Clear `debug.log` after the trunk run.
+- [ ] Lane 2. Enable captcha through the fixture helper, then submit a login with a forged hidden captcha answer. Save `pr4-captcha-forged.png`. Pass when login is rejected.
 - [ ] Lane 3. Submit a login with the server-issued captcha answer. Save `pr4-captcha-valid.png`. Pass when login succeeds.
-- [ ] Lane 4. Register from two requests with different `X-Forwarded-For` headers and the same remote address. Save `pr4-ip-limit.png`. Pass when the second registration is blocked.
-- [ ] Lane 5. Complete registration with welcome email enabled and inspect the mail log. Save `pr4-register-mail.png`. Pass when the mail body contains no submitted password.
+- [ ] Lane 4. Enable the IP registration limit through the fixture helper and reset its counter, then register from two requests with different `X-Forwarded-For` headers and the same remote address. Save `pr4-ip-limit.png`. Pass when the second registration is blocked.
+- [ ] Lane 5. With captcha disabled after the earlier captcha lanes and welcome email enabled, complete registration and inspect the mail log. Save `pr4-register-mail.png`. Pass when the mail body contains no submitted password.
 - [ ] Lane 6. Fail login with notifications enabled and inspect the mail log. Save `pr4-failed-login-mail.png`. Pass when the mail contains no password.
 - [ ] Lane 7. Visit a post with categories and a post without categories. Save `pr4-breadcrumb.png`. Pass when both render without fatal errors.
 - [ ] Lane 8. Open the sitemap page and the comments template. Save `pr4-sitemap-comments.png`. Pass when both return HTTP 200 and show content.
@@ -444,8 +450,8 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
 - [ ] Metric. Page render p95 response time and SQL query count per request.
-- [ ] Probe. Run the five-page smoke crawl at trunk and head, interleaved, and read query counts from the debug log.
-- [ ] Baseline. Record trunk p95 and average query count first.
+- [ ] Probe. Run the five-page smoke crawl at trunk and head interleaved, and read SQL query counts from the MySQL general log or a temporary `SAVEQUERIES` harness rather than expecting query counts in `debug.log`. Clear the IP fixture counter before each measured flow.
+- [ ] Baseline. Record trunk p95 and median query count first.
 - [ ] Rule. Fail when head p95 exceeds 1.2 times trunk p95 or average query count exceeds trunk by more than one query.
 
 **Review gate.** The operator reviews before merge.
