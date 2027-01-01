@@ -166,7 +166,7 @@ function footerScript() {
     if (!is_admin()) {
         wp_deregister_script('jquery');
         if (git_get_option('git_jqcdn') == 'git_jqcdn_upai') {
-            wp_register_script('jquery', git_vendor_asset_url('assets/vendor/jquery/1.8.3/jquery.min.js'), false, null, true); //底部加载,速度快,兼容差
+            wp_register_script('jquery', git_vendor_asset_url('assets/vendor/jquery/3.7.1/jquery.min.js'), false, null, true); //底部加载,速度快,兼容差
         } else {
             wp_register_script('jquery', git_vendor_asset_url('assets/js/jquery.min.js'), false, null, false); //头部加载,速度慢,兼容好
         }
@@ -324,7 +324,8 @@ add_action( 'template_redirect', 'git_search_url_rewrite' );
 $dHasShare = false;
 function deel_share() {
     if (!git_get_option('git_bdshare_b')) return false;
-    echo '<span class="action action-share bdsharebuttonbox"><i class="fa fa-share-alt"></i>分享 (<span class="bds_count" data-cmd="count" title="累计分享0次">0</span>)<div class="action-popover"><div class="popover top in"><div class="arrow"></div><div class="popover-content"><a href="#" class="sinaweibo fa fa-weibo" data-cmd="tsina" title="分享到新浪微博"></a><a href="#" class="bds_qzone fa fa-star" data-cmd="qzone" title="分享到QQ空间"></a><a href="#" class="qq fa fa-qq" data-cmd="sqq" title="分享到QQ好友"></a><a href="#" class="bds_renren fa fa-renren" data-cmd="renren" title="分享到人人网"></a><a href="#" class="bds_weixin fa fa-weixin" data-cmd="weixin" title="分享到微信"></a><a href="#" class="bds_more fa fa-ellipsis-h" data-cmd="more"></a></div></div></div></span>';
+    git_enqueue_vendor_script('qrious');
+    echo '<span class="action action-share bdsharebuttonbox"><i class="fa fa-share-alt"></i>分享<div class="action-popover"><div class="popover top in"><div class="arrow"></div><div class="popover-content"><a href="#" class="sinaweibo fa fa-weibo" data-cmd="tsina" title="分享到新浪微博"></a><a href="#" class="bds_qzone fa fa-star" data-cmd="qzone" title="分享到QQ空间"></a><a href="#" class="qq fa fa-qq" data-cmd="sqq" title="分享到QQ好友"></a><a href="#" class="bds_renren fa fa-renren" data-cmd="renren" title="分享到人人网"></a><a href="#" class="bds_weixin fa fa-weixin" data-cmd="weixin" title="分享到微信"></a><a href="#" class="bds_more fa fa-ellipsis-h" data-cmd="more"></a></div></div></div></span>';
     global $dHasShare;
     $dHasShare = true;
 }
@@ -1770,46 +1771,6 @@ function post_thumbnail_src() {
     echo $post_thumbnail_src;
 }
 
-//cURL库
-if (function_exists('curl_init')) {
-    function curl_post($url, $postfields = '', $headers = '', $timeout = 20, $file = 0) {
-        $ch = curl_init();
-        $options = array(
-            CURLOPT_URL => $url,
-            CURLOPT_HEADER => false,
-            CURLOPT_NOBODY => false,
-            CURLOPT_POST => true,
-            CURLOPT_MAXREDIRS => 20,
-            CURLOPT_USERAGENT => 'User-Agent: Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.181 Safari/537.36',
-            CURLOPT_TIMEOUT => $timeout,
-            CURLOPT_CONNECTTIMEOUT => min(5, max(1, (int) $timeout)),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_SSL_VERIFYPEER => true
-        );
-        if (is_array($postfields) && $file == 0) {
-            $options[CURLOPT_POSTFIELDS] = http_build_query($postfields);
-        } else {
-            $options[CURLOPT_POSTFIELDS] = $postfields;
-        }
-        curl_setopt_array($ch, $options);
-        if (is_array($headers)) {
-            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        }
-        $result = curl_exec($ch);
-        $code = curl_errno($ch);
-        $msg = curl_error($ch);
-        $info = curl_getinfo($ch);
-        curl_close($ch);
-        return array(
-            'data' => $result,
-            'code' => $code,
-            'msg' => $msg,
-            'info' => $info
-        );
-    }
-}
 //添加文章版权信息
 function git_copyright($content) {
     if ((is_single() || is_feed()) && git_get_option('git_copyright_b')) {

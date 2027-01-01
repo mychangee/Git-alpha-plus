@@ -235,3 +235,16 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
   - Retire the legacy Timthumb path in favor of WordPress image APIs where templates allow.
   - Consider local avatar service fallback or a server-side Gravatar cache if zero external image requests becomes a requirement.
   - Clean up merged topic branches after the close commit.
+
+## Follow-up maintenance after program close
+
+- Avatar service: replaced the `cdn.v2ex.com` mirror fallback in `include/avatar.php` with deterministic local avatars using the shared hashed identity helper; both `git_avatar_qn` and `git_avatar_rand` now serve local assets.
+- Avatar licensing: regenerated 12 local avatar JPEGs with Pillow and documented them as CC0-1.0 under `assets/vendor/avatars/LICENSE`.
+- Share UI: removed the misleading third-party share count from `deel_share()`, enqueue local `qrious` when the share box renders, and kept the local share overlay/copy flow.
+- jQuery: upgraded local jQuery from 1.8.3 to 3.7.1 for both jQuery options, updated `assets/js/app.js` for removed `.size()`, `.load(handler)`, and `$.browser` usage, and added the jQuery MIT license file.
+- Vendor licenses: added license texts beside qrious (GPL-3.0), sweetalert (MIT), html5shiv (MIT/GPL2), jQuery (MIT), jquery-snowfall (Apache-2.0 project copy), share (project Apache-2.0), and avatars (CC0-1.0); refreshed `assets/vendor/MANIFEST.md` hashes and license paths.
+- Removed unused `curl_post()`.
+- Replaced the legacy `ThemeUpdateChecker` implementation with a compact metadata checker that keeps the option names, five-second timeout, async/manual invocation, and `injectUpdate` behavior.
+- Timthumb: replaced the legacy remote-fetch implementation with a local-only WordPress image editor endpoint that validates theme/upload paths, serves cached resized files, and redirects external URLs without fetching them. Pages that previously returned HTTP 400 for local thumbnails now return HTTP 200 image bytes.
+- Verification: `smoke.sh --lint`, `smoke.sh`, `test-hardening.php`, `test-weauth.php`, `test-payments.php`, and `test-performance.php` all passed. Playwright home/single checks loaded jQuery `3.7.1`, reported zero console/page errors, zero responses >=400, and zero requests to `cdn.bootcss.com`, `cdn.jsdelivr.net`, or `cdn.v2ex.com`.
+- Outstanding operator inputs: production WP-Cron needs loopback or system cron configuration; qrious remains GPL-3.0 and needs license compatibility confirmation with the Apache-2.0 theme distribution.
