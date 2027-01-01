@@ -34,8 +34,8 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
   - [ ] PR1 branches from `main` after PR0 merges.
   - [ ] PR2 branches from `main` after PR1 merges.
   - [ ] PR3 branches from `main` after PR2 merges.
-  - [ ] PR4 branches from PR3 branch after PR3 reaches code-ready.
-  - [ ] PR5 branches from PR4 branch after PR4 reaches code-ready.
+  - [ ] PR4 branches from `main` after PR3 merges.
+  - [ ] PR5 branches from `main` after PR4 merges.
 - [ ] Hold the file boundaries. PR0 touches only `tests/docker-compose.yml`, `tests/setup-wp.sh`, `tests/seed.php`, `tests/smoke.sh`, `tests/mu-plugins/**`, `.github/workflows/**`, and `docs/execution-log.md`.
 - [ ] Hold the file boundaries. PR1 touches only `admin/theme-options.php` and `tests/test-theme-options.php`.
 - [ ] Hold the file boundaries. PR2 touches only `functions.php`, `modules/push.php`, `modules/lib/class-points-shortcodes.php`, `modules/lib/Payjs.php`, `assets/js/pay.js`, `include/shortcode.php`, `pages/chongzhi.php`, `tests/setup-wp.sh`, `tests/seed-payments.php`, and `tests/test-payments.php`.
@@ -381,7 +381,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 ## 修复账号输入边界、PHP 8 警告与 SQL 拼接 (PR4)
 
-**Depends on.** PR3.
+**Depends on.** `main` after PR3 merges.
 
 **Files.**
 
@@ -458,12 +458,12 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 - [ ] Root clean verdict at the exact head SHA.
 - [ ] Bugbot triage done.
-- [ ] Rebased onto the PR3 branch after the verdict, patch-id unchanged.
-- [ ] Owner stacks PR4 on PR3.
+- [ ] Rebased onto `main` after the verdict, patch-id unchanged.
+- [ ] Owner opens PR4 against `main`.
 
 ## 将阻塞外部请求改为后台任务并修复热点查询和前端资源 (PR5)
 
-**Depends on.** PR4.
+**Depends on.** `main` after PR4 merges.
 
 **Files.**
 
@@ -486,7 +486,7 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 **Build.**
 
 - [ ] Add a helper that schedules single events with `wp_schedule_single_event` and dispatch asynchronous callbacks for Weibo sync, Baidu submit, Baidu record checks, and ServerChan pushes with five second HTTP timeouts and retry metadata.
-- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, and `sc_send`; leave the bounded five-second `get_weauth_qr` request from PR3 in place and read only cached post meta during page rendering.
+- [ ] Remove synchronous remote calls from `single.php`, `post_to_sina_weibo`, `Git_Baidu_Submit`, and `sc_send`; keep the WeChat official-account message flow free of external API calls and read only cached post meta during page rendering.
 - [ ] Limit `modules/updates.php` to a five second timeout and run its check only on cron or a rate-limited admin request, not on every transient write.
 - [ ] Move the Bing login background fetch in `custom_login_head()` out of the login request into a cached background task with a bounded timeout and fallback image.
 - [ ] Batch user points and comment counts in the admin users list into grouped queries or a cached option keyed by user id.
@@ -538,8 +538,8 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 - [ ] Root clean verdict at the exact head SHA.
 - [ ] Bugbot triage done.
-- [ ] Rebased onto the PR4 branch after the verdict, patch-id unchanged.
-- [ ] Operator lands the PR2 through PR5 stack bottom-up into `main`.
+- [ ] Rebased onto `main` after the verdict, patch-id unchanged.
+- [ ] Owner opens PR5 against `main`.
 
 ## Close the program
 
