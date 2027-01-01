@@ -1,0 +1,65 @@
+{
+  "test_config": {
+    "token": "testwechatmptoken1234567890",
+    "openid": "openid_fixture_001",
+    "openid_secondary": "openid_fixture_002",
+    "code": "ABCD2345",
+    "msg_id": "1000000000000001"
+  },
+  "observed": {
+    "capture_status": "captured_from_wechat_official_account",
+    "capture_date": "2027-01-01",
+    "callback_path": "/weauth-callback/",
+    "verification_get": {
+      "method": "GET",
+      "query_parameters": [
+        "signature",
+        "echostr",
+        "timestamp",
+        "nonce"
+      ],
+      "observed_query_order": "signature, echostr, timestamp, nonce",
+      "signature_algorithm": "sha1(sorted token, timestamp, nonce)",
+      "signature_status": "verified",
+      "user_agent": "Mozilla/4.0",
+      "source_observed": "local tunnel proxy 172.20.0.1"
+    },
+    "message_post": {
+      "method": "POST",
+      "query_parameters": [
+        "signature",
+        "timestamp",
+        "nonce",
+        "openid"
+      ],
+      "extra_query_fields": [
+        "openid"
+      ],
+      "query_openid_present": true,
+      "query_openid_matches_xml_from_user": true,
+      "content_type": "text/xml",
+      "xml_fields": [
+        "ToUserName",
+        "FromUserName",
+        "CreateTime",
+        "MsgType",
+        "Content",
+        "MsgId"
+      ],
+      "msg_type": "text",
+      "openid_field": "FromUserName",
+      "content_field": "Content",
+      "msg_id_field": "MsgId",
+      "user_agent": "Mozilla/4.0",
+      "source_addresses": [
+        "172.20.0.1 (local tunnel proxy gateway)"
+      ],
+      "openid_length": 28,
+      "content_format": "8 uppercase alphanumeric login code",
+      "openid_redacted": true
+    },
+    "message_encryption_mode": "plaintext XML",
+    "signature_status": "verified for GET verification and POST message callbacks",
+    "replay_result": "duplicate signed callbacks are rejected without creating a second user or consuming a second login session"
+  }
+}
