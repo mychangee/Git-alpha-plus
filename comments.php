@@ -2,6 +2,7 @@
 defined('ABSPATH') or die('This file can not be loaded directly.');
 
 global $comment_ids; $comment_ids = array();
+$comment_i = 0;
 foreach ( $comments as $comment ) {
 	if (get_comment_type() == "comment") {
 		$comment_ids[get_comment_id()] = ++$comment_i;
@@ -11,7 +12,6 @@ foreach ( $comments as $comment ) {
 if ( !comments_open() ) return;
 
 $my_email = get_bloginfo ( 'admin_email' );
-$str = "SELECT COUNT(*) FROM $wpdb->comments WHERE comment_post_ID = $post->ID AND comment_approved = '1' AND comment_type = '' AND comment_author_email";
 $count_t = $post->comment_count;
 $closeTimer = (strtotime(date('Y-m-d G:i:s'))-strtotime(get_the_time('Y-m-d G:i:s')))/86400;
 ?>
@@ -31,7 +31,7 @@ $closeTimer = (strtotime(date('Y-m-d G:i:s'))-strtotime(get_the_time('Y-m-d G:i:
 		文章评论已关闭！
 	</h3>
 	<?php }else{ ?>
-	<form action="<?php echo get_option('siteurl'); ?>/wp-comments-post.php" method="post" id="commentform">
+	<form action="<?php echo esc_url(get_option('siteurl')); ?>/wp-comments-post.php" method="post" id="commentform">
 
 		<div class="comt-title">
 			<div class="comt-avatar pull-left">
@@ -50,10 +50,10 @@ $closeTimer = (strtotime(date('Y-m-d G:i:s'))-strtotime(get_the_time('Y-m-d G:i:
 			<div class="comt-author pull-left">
 			<?php
 				if ( is_user_logged_in() ) {
-					printf($user_identity.'<span>发表我的评论</span>');
+					echo wp_kses_post($user_identity) . '<span>发表我的评论</span>';
 				}else{
 					if( get_option('require_name_email') && !empty($comment_author_email) ){
-						printf($comment_author.' <span>发表我的评论</span> &nbsp; <a class="switch-author" href="javascript:;" data-type="switch-author" style="font-size:12px;">换个身份</a>');
+						echo esc_html($comment_author) . ' <span>发表我的评论</span> &nbsp; <a class="switch-author" href="javascript:;" data-type="switch-author" style="font-size:12px;">换个身份</a>';
 					}else{
 						printf('发表我的评论');
 					}
@@ -65,7 +65,7 @@ $closeTimer = (strtotime(date('Y-m-d G:i:s'))-strtotime(get_the_time('Y-m-d G:i:
 
 		<div class="comt">
 			<div class="comt-box">
-				<textarea placeholder="<?php echo git_get_option('git_comment_placeholder','说点什么吧……'); ?>" class="input-block-level comt-area" name="comment" id="comment" cols="100%" rows="3" tabindex="1" onkeydown="if(event.ctrlKey&amp;&amp;event.keyCode==13){document.getElementById('submit').click();return false};"></textarea>
+				<textarea placeholder="<?php echo esc_attr(git_get_option('git_comment_placeholder','说点什么吧……')); ?>" class="input-block-level comt-area" name="comment" id="comment" cols="100%" rows="3" tabindex="1" onkeydown="if(event.ctrlKey&amp;&amp;event.keyCode==13){document.getElementById('submit').click();return false};"></textarea>
 				<div class="comt-ctrl">
 					<button class="btn btn-primary pull-right" type="submit" name="submit" id="submit" tabindex="5"><i class="fa fa-check-square-o"></i> 提交评论</button>
 					<div class="comt-tips pull-right"><?php comment_id_fields(); do_action('comment_form', $post->ID); ?></div>
@@ -103,7 +103,7 @@ if ( have_comments() ) {
 ?>
 <div id="postcomments">
 	<div id="comments">
-		<i class="fa fa-comments-o"></i> <b><?php echo ' ('.$count_t.')'; ?></b>个小伙伴在吐槽
+		<i class="fa fa-comments-o"></i> <b><?php echo ' (' . (int) $count_t . ')'; ?></b>个小伙伴在吐槽
 	</div>
 	<ol class="commentlist">
 		<?php wp_list_comments('type=comment&callback=deel_comment_list') ?>

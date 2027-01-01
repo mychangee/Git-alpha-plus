@@ -115,8 +115,18 @@ function deel_breadcrumbs(){
         return false;
     }
     $categorys = get_the_category();
+    if (empty($categorys) || is_wp_error($categorys)) {
+        return false;
+    }
     $category = $categorys[0];
-    return '<a title="返回首页" href="' . home_url() . '"><i class="fa fa-home"></i></a> <small>></small> ' . get_category_parents($category->term_id, true, ' <small>></small> ') . '<span class="muted">' . get_the_title() . '</span>';
+    if (!$category || is_wp_error($category)) {
+        return false;
+    }
+    $parents = get_category_parents($category->term_id, true, ' <small>></small> ');
+    if (is_wp_error($parents)) {
+        $parents = '';
+    }
+    return '<a title="返回首页" href="' . esc_url(home_url()) . '"><i class="fa fa-home"></i></a> <small>></small> ' . $parents . '<span class="muted">' . esc_html(get_the_title()) . '</span>';
 }
 // 取消原有jQuery，加载自定义jQuery
 function footerScript() {
@@ -1259,13 +1269,20 @@ function git_payjs_instance() {
     if (!class_exists('Payjs')) {
         require_once get_template_directory() . '/modules/lib/Payjs.php';
     }
-    return new Payjs(array(
-        'mchid' => git_get_option('git_payjs_id'),
-        'key' => git_get_option('git_payjs_secret'),
-    ));
+    try {
+        return new Payjs(array(
+            'mchid' => git_get_option('git_payjs_id'),
+            'key' => git_get_option('git_payjs_secret'),
+        ));
+    } catch (InvalidArgumentException $e) {
+        return new WP_Error('payjs_config', $e->getMessage());
+    }
 }
 
 function git_payjs_call($payjs, $data) {
+    if (is_wp_error($payjs)) {
+        return $payjs;
+    }
     if (git_is_mobile()) {
         $rst = $payjs->cashier($data);
         return is_string($rst) && $rst !== '' ? array('qr' => $rst, 'pay_url' => $rst) : false;
@@ -1433,7 +1450,15 @@ function payjs_view() {
         $data['type'] = 'alipay';
     }
     $payjs = git_payjs_instance();
+    if (is_wp_error($payjs)) {
+        git_pay_order_update($order['order_id'], array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_config', 'message' => $payjs->get_error_message()), 500);
+    }
     $result = git_payjs_call($payjs, $data);
+    if (is_wp_error($result)) {
+        git_pay_order_update($order['order_id'], array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_config', 'message' => $result->get_error_message()), 500);
+    }
     if (!$result) {
         git_pay_order_update($order['order_id'], array('status' => 'failed'));
         wp_send_json_error(array('code' => 'payjs_failed', 'message' => '支付下单失败。'), 502);
@@ -1548,7 +1573,15 @@ function pay_chongzhi() {
         $data['type'] = 'alipay';
     }
     $payjs = git_payjs_instance();
+    if (is_wp_error($payjs)) {
+        git_pay_order_update($order_id, array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_config', 'message' => $payjs->get_error_message()), 500);
+    }
     $result = git_payjs_call($payjs, $data);
+    if (is_wp_error($result)) {
+        git_pay_order_update($order_id, array('status' => 'failed'));
+        wp_send_json_error(array('code' => 'payjs_config', 'message' => $result->get_error_message()), 500);
+    }
     if (!$result) {
         git_pay_order_update($order_id, array('status' => 'failed'));
         wp_send_json_error(array('code' => 'payjs_failed', 'message' => '支付下单失败。'), 502);
@@ -1700,10 +1733,11 @@ if (function_exists('curl_init')) {
             CURLOPT_MAXREDIRS => 20,
             CURLOPT_USERAGENT => 'User-Agent: Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.181 Safari/537.36',
             CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => min(5, max(1, (int) $timeout)),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_SSL_VERIFYHOST => 0,
-            CURLOPT_SSL_VERIFYPEER => 0
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_SSL_VERIFYPEER => true
         );
         if (is_array($postfields) && $file == 0) {
             $options[CURLOPT_POSTFIELDS] = http_build_query($postfields);
@@ -2296,8 +2330,11 @@ function get_link_items() {
 if (git_get_option('git_admin')) {
     function git_login_protection()
     {
-        if ($_GET[''.git_get_option('git_admin_q').''] !== git_get_option('git_admin_a')) {
-             wp_die('您的访问密码错误，请使用加密链接登录，如果不明白怎么回事，请直接到主题function文件搜索【救命】');
+        $key = (string) git_get_option('git_admin_q');
+        $expected = (string) git_get_option('git_admin_a');
+        $provided = ($key !== '' && isset($_GET[$key]) && is_string($_GET[$key])) ? (string) wp_unslash($_GET[$key]) : '';
+        if ($provided === '' || $expected === '' || !hash_equals($expected, $provided)) {
+            wp_die('您的访问密码错误，请使用加密链接登录，如果不明白怎么回事，请直接到主题function文件搜索【救命】');
         }
     }
     add_action('login_enqueue_scripts', 'git_login_protection');
@@ -2321,23 +2358,24 @@ function get_Yunluo_Notice(){
 //获取页面id，并且不可重用
 function git_page_id( $pagephp ) {
     global $wpdb;
-    $pagephp = esc_sql($pagephp);
-    $pageid = $wpdb->get_row("SELECT `post_id` FROM `{$wpdb->postmeta}` WHERE `meta_value` = 'pages/{$pagephp}.php'", ARRAY_A) ['post_id'];
-    return $pageid;
+    $template = 'pages/' . sanitize_text_field((string) $pagephp) . '.php';
+    $page_id = $wpdb->get_var($wpdb->prepare(
+        "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s LIMIT 1",
+        '_wp_page_template',
+        $template
+    ));
+    return $page_id ? (int) $page_id : 0;
 }
 
-//根据订单描述金币数据，d=订单号 u=用户id
-function git_check( $d , $u = null) {
-	global $wpdb;
-    $d = esc_sql($d);
-    $u = esc_sql($u);
-	$des = " WHERE `description` = '" . $d . "'";
-	$userid = "";
-	if ( isset( $u ) && ( $u !== null ) ) {
-		$userid = " AND `user_id` = '" . $u . "'";
-	}
-	$result = $wpdb->query("SELECT `point_id` FROM " . Points_Database::points_get_table("users") . $des . $userid . " AND `status` = 'accepted' LIMIT 3", ARRAY_A);
-	return $result;//0=无订单结果，1=有订单结果，>1均为异常数据
+function git_page_url( $pagephp, $fallback = '' ) {
+    $page_id = git_page_id($pagephp);
+    if ($page_id) {
+        $url = get_permalink($page_id);
+        if ($url) {
+            return $url;
+        }
+    }
+    return $fallback !== '' ? $fallback : home_url('/');
 }
 
 // 内链图片src
@@ -2519,8 +2557,11 @@ class Git_Tax_Image{
     public function edit_tax_image_field( $term ){
         $term_id = $term->term_id;
         $term_meta = get_option( "ludou_taxonomy_$term_id" );
-        $image = $term_meta['tax_image'] ? $term_meta['tax_image'] : '';
-        $keywords = $term_meta['tax_title'] ? $term_meta['tax_title'] : '';
+        if (!is_array($term_meta)) {
+            $term_meta = array();
+        }
+        $image = isset($term_meta['tax_image']) ? $term_meta['tax_image'] : '';
+        $keywords = isset($term_meta['tax_title']) ? $term_meta['tax_title'] : '';
 
     ?>
         <tr class="form-field">
@@ -2536,7 +2577,7 @@ class Git_Tax_Image{
             <th scope="row">
                 <label for="term_meta[tax_title]">标签标题</label>
                 <td>
-                    <input type="text" name="term_meta[tax_title]" id="term_meta[tax_title]" value="<?php echo $keywords; ?>" />
+                    <input type="text" name="term_meta[tax_title]" id="term_meta[tax_title]" value="<?php echo esc_attr( $keywords ); ?>" />
                     <p class="description">输入标签标题</p>
                 </td>
             </th>

@@ -26,17 +26,17 @@ while (have_posts()):
 			<div class="meta">
 				<?php
     $category = get_the_category();
-    if ($category[0]) {
-        echo '<span id="mute-category" class="muted"><i class="fa fa-list-alt"></i><a href="' . get_category_link($category[0]->term_id) . '"> ' . $category[0]->cat_name . '</a></span>';
+    if (!empty($category) && isset($category[0])) {
+        echo '<span id="mute-category" class="muted"><i class="fa fa-list-alt"></i><a href="' . esc_url(get_category_link($category[0]->term_id)) . '"> ' . esc_html($category[0]->cat_name) . '</a></span>';
     }
 ?>
 				<span class="muted"><i class="fa fa-user"></i> <a href="<?php
-    echo get_author_posts_url(get_the_author_meta('ID')) ?>"><?php
-    echo get_the_author() ?></a></span>
+    echo esc_url(get_author_posts_url(get_the_author_meta('ID'))) ?>"><?php
+    echo esc_html(get_the_author()) ?></a></span>
 
     <?php
     $zhuanzai = get_post_meta($post->ID, 'git_zhuanzai_name', true);
-    if ( $zhuanzai ) echo '<span class="muted"><i class="fa fa-info-circle"></i> 来源：<a rel="nofollow" target="_blank" href="' . get_post_meta($post->ID, 'git_zhuanzai_link', true) . '">' .get_post_meta($post->ID, 'git_zhuanzai_name', true) . '</a></span>'; ?>
+    if ( $zhuanzai ) echo '<span class="muted"><i class="fa fa-info-circle"></i> 来源：<a rel="nofollow" target="_blank" href="' . esc_url(get_post_meta($post->ID, 'git_zhuanzai_link', true)) . '">' . esc_html(get_post_meta($post->ID, 'git_zhuanzai_name', true)) . '</a></span>'; ?>
 
 				<span class="muted"><i class="fa fa-clock-o"></i> <?php
     echo timeago(get_gmt_from_date(get_the_time('Y-m-d G:i:s'))) ?></span>
@@ -47,7 +47,7 @@ while (have_posts()):
         baidu_record(); ?></span><?php
     } ?>
 				<?php
-    if (comments_open()) echo '<span class="muted"><i class="fa fa-comments-o"></i> <a href="' . get_comments_link() . '">' . get_comments_number('0', '1', '%') . '个评论</a></span>'; ?>
+    if (comments_open()) echo '<span class="muted"><i class="fa fa-comments-o"></i> <a href="' . esc_url(get_comments_link()) . '">' . esc_html(get_comments_number('0', '1', '%')) . '个评论</a></span>'; ?>
 				<?php
     if (git_get_option('git_qr_b') && !git_is_mobile()) { ?>
 		 <span class="muted qrimg"><i class="fa fa-qrcode"></i> <a style="cursor:pointer;">扫描二维码</a>
@@ -59,7 +59,7 @@ while (have_posts()):
 				var qr = new QRious({
 					element: document.getElementById("qrious"),
 					size : 200,
-					value: "<?php the_permalink(); ?>"
+					value: "<?php echo esc_js(get_permalink()); ?>"
 				});
 		 </script>
 		<?php
@@ -74,25 +74,25 @@ while (have_posts()):
 		$tblink = get_post_meta($post->ID, 'git_product_tblink', true);
 		if(get_post_type() == 'product' && !defined('WC_PLUGIN_FILE')){
 		    echo '<hr /><div class="products" id="products">
-			<div class="product-img"><a target="_blank" rel="nofollow" href="' . get_post_meta($post->ID, 'git_product_tblink', true) . '"><img src="' . get_post_meta($post->ID, 'git_thumb', true) . '" width="360px" height="360px" alt="" /></a></div>
+			<div class="product-img"><a target="_blank" rel="nofollow" href="' . esc_url(get_post_meta($post->ID, 'git_product_tblink', true)) . '"><img src="' . esc_url(get_post_meta($post->ID, 'git_thumb', true)) . '" width="360px" height="360px" alt="" /></a></div>
 			<div class="product-detail">
 			    <div class="product-title">
 				<h2>'.get_the_title().'</h2>
-				<p>产品简介：' . get_post_meta($post->ID, 'git_product_cpjianjie', true) . '</p>
+				<p>产品简介：' . esc_html(get_post_meta($post->ID, 'git_product_cpjianjie', true)) . '</p>
 			    </div>
 			    <div class="product row">
 				<ul>
-					<li class="product-price"><span class="dt">商品售价</span><strong><em>¥</em>' . get_post_meta($post->ID, 'git_product_jiage', true) . ' <em>(元)</em></strong></li>
+					<li class="product-price"><span class="dt">商品售价</span><strong><em>¥</em>' . esc_html(get_post_meta($post->ID, 'git_product_jiage', true)) . ' <em>(元)</em></strong></li>
 					<li class="product-amount"><span class="dt">商品数量</span><span class="dt-num">999</span></li>
 					<li class="product-comments"><span class="dt">商品评论</span><span class="dt-num"><a href="' . get_comments_link() . '">' . get_comments_number('0', '1', '%') . '个评论</a></span></li>
-					<li class="product-place"><span class="dt">商品发货地</span><span class="dt-num">' . get_post_meta($post->ID, 'git_product_fahuodi', true) . '</span></li>
+					<li class="product-place"><span class="dt">商品发货地</span><span class="dt-num">' . esc_html(get_post_meta($post->ID, 'git_product_fahuodi', true)) . '</span></li>
 					<li class="product-time"><span class="dt">发货时间</span><span class="dt-num">卖家承诺24小时内发货</span></li>
 					<li class="product-market"><span class="dt">商品编号</span>' . get_the_id() . '</li>
                 </ul>
 			    </div>
 			    <div class="clearfix"></div>
 			    <div class="product-buy pull-center">
-                	<a class="lhb" href="' . get_post_meta($post->ID, 'git_product_tblink', true) . '" target="_blank" rel="nofollow" ><i class="fa fa-shopping-cart"></i> 立即购买</a>
+                <a class="lhb" href="' . esc_url(get_post_meta($post->ID, 'git_product_tblink', true)) . '" target="_blank" rel="nofollow" ><i class="fa fa-shopping-cart"></i> 立即购买</a>
                 </div></div>';}?>
 		</header>
 <?php
@@ -136,7 +136,7 @@ while (have_posts()):
     } else {
         echo '0';
     } ?></span>)</a><?php
-    if (git_get_option('git_bdshare_b')) echo '<span class="or"><style>.article-social .weixin:hover{background:#fff;}</style><a class="weixin" style="border-bottom:0px;font-size:15pt;cursor:pointer;">赏<div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title"><center>[' . git_get_option('git_pay') . ']</center></div><div class="popover-content"><img width="200px" height="200px" src="' . git_get_option('git_pay_qr') . '" ></div></div></div></a></span>';
+    if (git_get_option('git_bdshare_b')) echo '<span class="or"><style>.article-social .weixin:hover{background:#fff;}</style><a class="weixin" style="border-bottom:0px;font-size:15pt;cursor:pointer;">赏<div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title"><center>[' . git_get_option('git_pay') . ']</center></div><div class="popover-content"><img width="200px" height="200px" src="' . esc_url(git_get_option('git_pay_qr')) . '" ></div></div></div></a></span>';
     deel_share(); ?>
 </div>
 <?php endif; ?>
@@ -203,7 +203,7 @@ if (git_get_option('git_auther_b') && !defined('UM_DIR')) { ?>
 </div>
 <?php
 } ?>
-<div id="donatecoffee" style="overflow:auto;display:none;"><img width="400" height="400" alt="支持作者一杯咖啡" src="<?php echo git_get_option('git_pay_qr');?>"></div>
+<div id="donatecoffee" style="overflow:auto;display:none;"><img width="400" height="400" alt="支持作者一杯咖啡" src="<?php echo esc_url(git_get_option('git_pay_qr'));?>"></div>
 
 		<div class="related_top">
 			<?php

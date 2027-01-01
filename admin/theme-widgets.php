@@ -15,7 +15,7 @@ class git_banner extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$code = $instance['code'];
 		echo $before_widget;
 		echo '<div class="git_banner_inner">' . $code . '</div>';
@@ -60,7 +60,7 @@ class git_comment extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$limit = $instance['limit'];
 		$outer = $instance['outer'];
 		$outpost = $instance['outpost'];
@@ -172,7 +172,7 @@ class git_postlist extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$limit = $instance['limit'];
 		$cat = $instance['cat'];
 		$orderby = $instance['orderby'];
@@ -335,7 +335,7 @@ class git_reader extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$limit = $instance['limit'];
 		$outer = $instance['outer'];
 		$timer = $instance['timer'];
@@ -702,16 +702,17 @@ class git_social extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = (!empty($instance['title'])) ? $instance['title'] : '社交按钮';
+		$title = apply_filters('widget_name', $title);
 		echo $before_widget;
 		echo '<div class="widget widget_text"><div class="textwidget"><div class="social">';
-		if (git_get_option('git_weibo')) echo '<a href="' . git_get_option('git_weibo') . '" rel="external nofollow" title="新浪微博" target="_blank"><i class="sinaweibo fa fa-weibo"></i></a>';
-		if (git_get_option('git_customicon_name')) echo '<a  href="' . git_get_option('git_customicon_url') . '" rel="external nofollow" title="' . git_get_option('git_customicon_name') . '" target="_blank"><i class="customicon fa ' . git_get_option('git_customicon_icon') . '"></i></a>';
-		if (git_get_option('git_weixin')) echo '<a class="weixin"><i class="weixins fa fa-weixin"></i><div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title">订阅号“' . git_get_option('git_weixin') . '”</div><div class="popover-content"><img width="200px" height="200px" src="' . git_get_option('git_weixin_qr') . '" ></div></div></div></a>';
-		if (git_get_option('git_pay')) echo '<a class="weixin"><i class="pay fa fa-alipay"></i><div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title">支付宝“' . git_get_option('git_pay') . '”</div><div class="popover-content"><img src="' . git_get_option('git_pay_qr') . '" ></div></div></div></a>';
-		if (git_get_option('git_emailContact')) echo '<a href="' . git_get_option('git_emailContact') . '" rel="external nofollow" title="Email" target="_blank"><i class="email fa fa-envelope-o"></i></a>';
-		if (git_get_option('git_qqContact')) echo '<a href="tencent://message/?uin=' . git_get_option('git_qqContact') . '&Site=&Menu=yes " rel="external nofollow" title="联系QQ" target="_blank"><i class="qq fa fa-qq"></i></a>';
-		if (git_get_option('git_rss')) echo '<a href="' . git_get_option('git_rss') . '" rel="external nofollow" target="_blank"  title="订阅本站"><i class="rss fa fa-rss"></i></a>';
+		if (git_get_option('git_weibo')) echo '<a href="' . esc_url(git_get_option('git_weibo')) . '" rel="external nofollow" title="新浪微博" target="_blank"><i class="sinaweibo fa fa-weibo"></i></a>';
+		if (git_get_option('git_customicon_name')) echo '<a  href="' . esc_url(git_get_option('git_customicon_url')) . '" rel="external nofollow" title="' . esc_attr(git_get_option('git_customicon_name')) . '" target="_blank"><i class="customicon fa ' . esc_attr(git_get_option('git_customicon_icon')) . '"></i></a>';
+		if (git_get_option('git_weixin')) echo '<a class="weixin"><i class="weixins fa fa-weixin"></i><div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title">订阅号“' . git_get_option('git_weixin') . '”</div><div class="popover-content"><img width="200px" height="200px" src="' . esc_url(git_get_option('git_weixin_qr')) . '" ></div></div></div></a>';
+		if (git_get_option('git_pay')) echo '<a class="weixin"><i class="pay fa fa-alipay"></i><div class="weixin-popover"><div class="popover bottom in"><div class="arrow"></div><div class="popover-title">支付宝“' . git_get_option('git_pay') . '”</div><div class="popover-content"><img src="' . esc_url(git_get_option('git_pay_qr')) . '" ></div></div></div></a>';
+		if (git_get_option('git_emailContact')) echo '<a href="' . esc_url(git_get_option('git_emailContact')) . '" rel="external nofollow" title="Email" target="_blank"><i class="email fa fa-envelope-o"></i></a>';
+		if (git_get_option('git_qqContact')) echo '<a href="tencent://message/?uin=' . esc_attr(git_get_option('git_qqContact')) . '&Site=&Menu=yes " rel="external nofollow" title="联系QQ" target="_blank"><i class="qq fa fa-qq"></i></a>';
+		if (git_get_option('git_rss')) echo '<a href="' . esc_url(git_get_option('git_rss')) . '" rel="external nofollow" target="_blank"  title="订阅本站"><i class="rss fa fa-rss"></i></a>';
 		echo '</div></div></div>';
 		echo $after_widget;
 	}
@@ -741,8 +742,8 @@ class git_subscribe extends WP_Widget {
 		$nid = empty($instance['nid']) ? '' : $instance['nid'];
 		$info = empty($instance['info']) ? '订阅精彩内容' : $instance['info'];
 		$placeholder = empty($instance['placeholder']) ? 'your@email.com' : $instance['placeholder'];
-		$output.= $before_widget;
-		if ($title) $output.= $before_title . $title . $after_title;
+		$output = $before_widget;
+		if ($title) $output.= $before_title . esc_html($title) . $after_title;
 		$output.= '<form action="http://list.qq.com/cgi-bin/qf_compose_send" target="_blank" method="post">' . '<p>' . $info . '</p>' . '<input type="hidden" name="t" value="qf_booked_feedback" /><input type="hidden" name="id" value="' . $nid . '" />' . '<input type="email" name="to" class="rsstxt" placeholder="' . $placeholder . '" value="" required /><input type="submit" class="rssbutton" value="订阅" />' . '</form>';
 		$output.= $after_widget;
 		echo $output;
@@ -804,7 +805,7 @@ class git_tag extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$count = $instance['count'];
 		$offset = $instance['offset'];
 		$more = $instance['more'];
@@ -890,7 +891,7 @@ class git_textbanner extends WP_Widget {
 	}
 	function widget($args, $instance) {
 		extract($args);
-		$title = apply_filters('widget_name', $instance['title']);
+		$title = apply_filters('widget_name', isset($instance['title']) ? $instance['title'] : '');
 		$tag = $instance['tag'];
 		$content = $instance['content'];
 		$link = $instance['link'];
@@ -1020,7 +1021,7 @@ class git_tongji extends WP_Widget {
 		$title = apply_filters('widget_title', empty($instance['title']) ? '&nbsp;' : $instance['title']);
 		$establish_time = empty($instance['establish_time']) ? '2013-01-27' : $instance['establish_time'];
 		echo $before_widget;
-		echo $before_title . $title . $after_title;
+		echo $before_title . esc_html($title) . $after_title;
 		echo '<div class="tongji" ><ul>';
 		$this->efan_get_blogstat($establish_time);
 		echo '</ul></div>';
