@@ -1,0 +1,65 @@
+name: Release Theme
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check version and build clean package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          THEME_VERSION="$(sed -n 's/^[[:space:]]*Version:[[:space:]]*//p' style.css | head -1 | tr -d '\r')"
+          if [ "$VERSION" != "$THEME_VERSION" ]; then
+            echo "Tag version ${VERSION} does not match style.css Version ${THEME_VERSION}" >&2
+            exit 1
+          fi
+          rm -rf /tmp/release
+          mkdir -p /tmp/release/Git-alpha
+          git archive "$GITHUB_SHA" | tar -x -C /tmp/release/Git-alpha
+          rm -rf /tmp/release/Git-alpha/tests /tmp/release/Git-alpha/docs /tmp/release/Git-alpha/.github /tmp/release/Git-alpha/.git
+          if find /tmp/release/Git-alpha -maxdepth 2 -type d | grep -Eq '/(tests|docs|\.github)$'; then
+            echo "Release package contains excluded development directories" >&2
+            exit 1
+          fi
+          cd /tmp/release
+          zip -qr "Git-alpha-${VERSION}.zip" Git-alpha
+          sha256sum "Git-alpha-${VERSION}.zip" > "Git-alpha-${VERSION}.zip.sha256"
+          echo "ASSET=Git-alpha-${VERSION}.zip" >> "$GITHUB_ENV"
+          echo "CHECKSUM=Git-alpha-${VERSION}.zip.sha256" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          version = os.environ['GITHUB_REF_NAME'].lstrip('v')
+          changelog = Path('CHANGELOG.md')
+          body = ''
+          if changelog.exists():
+              text = changelog.read_text(encoding='utf-8')
+              match = re.search(rf'^## {re.escape(version)}\b.*?(?=^## |\Z)', text, re.M | re.S)
+              if match:
+                  body = match.group(0).strip() + '\n'
+          if not body:
+              body = f'# Git-alpha {version}\n'
+          Path('/tmp/release/release-notes.md').write_text(body, encoding='utf-8')
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: /tmp/release/release-notes.md
+          files: |
+            /tmp/release/${{ env.ASSET }}
+            /tmp/release/${{ env.CHECKSUM }}

@@ -260,3 +260,4 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
 - Follow-up PR #8 merged as `0b999372567462fdb13cd9e55b273910d7ec709e` (`Replace QR library and document Docker cron`).
 
 - Theme release 12.4.0 prepared: bumped `style.css`, added `CHANGELOG.md`, and tagged the release commit.
+- Added `.github/workflows/release.yml` to build clean tag releases (excluding tests/docs/.github) with SHA-256 checksums, and refreshed Appendix A prototype evidence in `docs/execution-plan.md`. Production backup documentation is kept outside git at `Git-alpha-production/BACKUP.md`.

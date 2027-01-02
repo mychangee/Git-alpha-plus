@@ -562,12 +562,12 @@ Each live lane runs on its own local Docker worktree at the PR head. Drive throu
 
 ## Appendix A. Prototype evidence
 
-- [ ] None yet. The Docker WordPress harness in PR0 is the first prototype and will record the baseline p95 values, debug log state, and screenshots under `/tmp/`.
-- [ ] Operator decisions recorded on 2026-12-28. PR2 may add the `git_pay_orders` table. The current database has no duplicate `wx_openid` users. Email binding stays optional and changes `user_email` only after email verification. The WeAuth callback protocol is owned by the PR3 owner and recorded in `docs/weauth-protocol-findings.md` after a real WeChat scan.
-- [ ] The plan assumes the existing theme is compatible with PHP 8.2 once PR1, PR3, and PR4 port the selected fixes. Validate this in the PR4 lint lane before merging.
-- [ ] PR3 is blocked until the operator provides a public HTTPS test site or approved tunnel and a real WeChat test account for the callback protocol capture. If the captured callback is unsigned and has no server-side verification path, PR3 stops for a provider decision.
-- [ ] Operator answers recorded on 2026-12-28. Local `main` pushes to origin are allowed. `gh` 2.45.0 is installed at `/home/opencode/.local/bin/gh` and authenticated as `mychangee` with admin permission on `mychangee/Git-alpha-plus`. Email verification tests use `/tmp/wordpress-mail.log` capture, not live SMTP. The public HTTPS candidate `https://www.mychangee.com` returned HTTP 200 with WordPress 8.2.23, an active `Git-alpha` theme, `/wp-login.php` 200, `/wp-json/` 200, and `/weauth` 301 to `/weauth/`; its TLS certificate expires on 2026-12-31. Treat it as a live site and prefer a staging clone or subdomain for PR3 diagnostics.
-- [ ] Operator allowed installing `cloudflared` and using a temporary tunnel, and can provide a WeChat test account later, but deferred the PR3 real scan until the operator schedules it. PR0 through PR2 are not blocked. PR3 stops at its first Build box until the scan is scheduled, and a long PR3 deferral also defers PR4 and PR5 because they stack on PR3.
+- [x] The Docker WordPress harness from PR0 established the local baseline. Baseline p95 values, debug log state, live screenshots, and verification evidence are recorded in `docs/execution-log.md` along with `/tmp/swarm-*` artifacts from the PR runs.
+- [x] Operator decisions were recorded on 2026-12-28. PR2 added the `git_pay_orders` table. The database has no duplicate `wx_openid` users. Email binding stays optional and changes `user_email` only after email verification. The WeAuth callback protocol was captured and documented in `docs/weauth-protocol-findings.md`.
+- [x] PHP 8.2 compatibility was validated after PR1, PR3, and PR4. All theme PHP files and edited test files passed `php -l`, and the PR4/PR5 verification runs passed with PHP 8.2.
+- [x] PR3 was completed after the operator supplied a temporary public HTTPS tunnel and WeChat test account. The callback protocol was captured, replayed in tests, and recorded in `docs/weauth-protocol-findings.md`; no unsigned provider path was accepted.
+- [x] Operator answers were recorded on 2026-12-28. Local `main` pushes and authenticated `gh` access to `mychangee/Git-alpha-plus` were used. Email verification tests used `/tmp/wordpress-mail.log` capture, not live SMTP. The public site `https://www.mychangee.com` was treated as a live deployment during migration.
+- [x] `cloudflared` was allowed for the temporary PR3 tunnel and a WeChat test account was provided later. PR3 completed, and the migration to the production Docker Compose stack was completed and verified separately.
 
 ## Appendix B. Alternatives rejected
 
