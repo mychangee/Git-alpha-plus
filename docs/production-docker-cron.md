@@ -58,3 +58,104 @@ The sidecar does not make an HTTP request at all. It loads the same WordPress fi
 - `supercronic` or `crond` sidecar for multi-schedule setups.
 
 `ALTERNATE_WP_CRON` is not recommended because it executes scheduled work during page requests and can delay responses.
+
+## Separate Compose projects for MySQL and WordPress
+
+When MySQL and WordPress are managed by separate Compose projects, keep them reachable by name with a shared external Docker network. This is preferred over publishing MySQL to the host.
+
+### Recommended: shared external network
+
+Create the network once on the host:
+
+```bash
+docker network create wp-shared
+```
+
+MySQL project:
+
+```yaml
+services:
+  mysql:
+    image: mysql:8.2
+    container_name: mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+    volumes:
+      - "${MYSQL_DATA_DIR}:/var/lib/mysql"
+    networks:
+      wp-shared:
+        aliases:
+          - mysql
+
+networks:
+  wp-shared:
+    external: true
+```
+
+WordPress project:
+
+```yaml
+services:
+  wp:
+    image: wordpress:7.2-php8.2-apache
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - "${WORDPRESS_DIR}:/var/www/html"
+    networks:
+      - wp-shared
+
+  wp-cron:
+    image: wordpress:cli-php8.2
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          wp cron event run --due-now --path=/var/www/html --allow-root
+          sleep 60
+        done
+    volumes:
+      - "${WORDPRESS_DIR}:/var/www/html"
+    networks:
+      - wp-shared
+
+networks:
+  wp-shared:
+    external: true
+```
+
+Keep `DB_HOST` equal to `mysql` in `wp-config.php`. The MySQL project must be running and attached to `wp-shared` before WordPress starts; `depends_on` and health checks cannot cross Compose projects, and `wp-cron` retries the queue every 60 seconds.
+
+Do not rely on legacy `external_links` here. It only works reliably on the default bridge network, not with a Compose project network.
+
+### Alternative: connect through published host port
+
+Publish MySQL on the host, preferably loopback-only:
+
+```yaml
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:3306:3306"
+```
+
+Then point WordPress at the host gateway:
+
+```php
+define('DB_HOST', 'host.docker.internal:3306');
+```
+
+On Linux add this to the WordPress services:
+
+```yaml
+extra_hosts:
+  - "host.docker.internal:host-gateway"
+```
+
+Differences:
+
+- Shared Docker network: container-to-container DNS, no host port exposure, lower latency, requires one-time `docker network create` and shared network membership.
+- Host port: simpler standalone Compose files, but depends on host port binding and firewall, exposes MySQL outside the container network, and adds a host network hop.
