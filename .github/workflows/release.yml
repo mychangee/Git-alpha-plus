@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
@@ -52,6 +52,7 @@ jobs:
             echo "Tag version ${VERSION} does not match style.css Version ${SOURCE_VERSION}" >&2
             exit 1
           fi
+          echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
           if [[ "$VERSION" == *-* ]]; then
             echo "PRERELEASE=true" >> "$GITHUB_ENV"
           else
@@ -117,11 +118,13 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
+          name: ${{ env.PACKAGE_NAME }}-${{ env.RELEASE_VERSION }}
           tag_name: ${{ env.RELEASE_TAG }}
           body_path: /tmp/release/release-notes.md
           prerelease: ${{ env.PRERELEASE == 'true' }}
+          fail_on_unmatched_files: true
           files: |
             /tmp/release/${{ env.ASSET }}
             /tmp/release/${{ env.CHECKSUM }}
