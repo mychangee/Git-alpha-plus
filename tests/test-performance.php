@@ -314,7 +314,15 @@ try {
     git_perf_assert(get_option('git_force_theme_update_check', '') === '', 'forced update option consumed');
     git_perf_assert(count(git_perf_scheduled_events('theme_update_check', 'update', array())) === 1, 'forced update check schedules one event');
     git_perf_stubs(array(
-        array('url_contains' => 'u.gitcafe.net/api/info.json', 'status' => 200, 'body_json' => array('version' => '99.0.0', 'details_url' => 'http://example.test/theme')),
+        array(
+            'url_contains' => 'api.github.com/repos/mychangee/Git-alpha-plus/releases/latest',
+            'status' => 200,
+            'body_json' => array(
+                'tag_name' => 'v99.0.0',
+                'html_url' => 'http://example.test/release',
+                'assets' => array(array('name' => 'Git-alpha-99.0.0.zip', 'browser_download_url' => 'http://example.test/theme.zip')),
+            ),
+        ),
     ), true);
     git_perf_http_log_clear();
     git_async_dispatch('theme_update_check', 'update', array());
@@ -322,7 +330,10 @@ try {
     git_perf_assert($last_check > 0, 'forced update check records last check timestamp');
     $update_log = git_perf_http_log_lines();
     $last_update_entry = !empty($update_log) ? json_decode(end($update_log), true) : null;
-    git_perf_assert(is_array($last_update_entry) && strpos($last_update_entry['url'], 'u.gitcafe.net/api/info.json') !== false, 'forced update check hit metadata stub');
+    git_perf_assert(is_array($last_update_entry) && strpos($last_update_entry['url'], 'api.github.com/repos/mychangee/Git-alpha-plus/releases/latest') !== false, 'forced update check hit metadata stub');
+    $update_state = get_option('external_theme_updates-Git-alpha');
+    git_perf_assert(is_object($update_state) && !empty($update_state->update) && $update_state->update->version === '99.0.0', 'GitHub release metadata parsed');
+    git_perf_assert($update_state->update->download_url === 'http://example.test/theme.zip', 'GitHub release zip asset selected');
     git_perf_assert(has_filter('pre_set_site_transient_update_themes') === false, 'automatic pre_set update transient filter removed');
     git_perf_clear_job('theme_update_check', 'update', array());
     delete_option('git_force_theme_update_check');

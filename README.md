@@ -1,10 +1,18 @@
-首先，请饶恕我用了这个无比拗口的标题来形容这款主题，因为这就是他的真实写照！
+# Git-alpha-plus
 
-![Git:一款比付费主题更像是付费主题的WordPress免费主题](https://cdn.jsdelivr.net/gh/yunluo/GitCafeApi/IMG/2015051808553935.jpg "Git:一款比付费主题更像是付费主题的WordPress免费主题")
+Git-alpha-plus 是一款基于 Git 主题继续维护的 WordPress 主题，包含安全性、性能和兼容性改进。
 
-[主题食用说明](https://gitcafe.net/archives/3275.html)
+- 项目仓库：https://github.com/mychangee/Git-alpha-plus
+- 版本发布：https://github.com/mychangee/Git-alpha-plus/releases
+- 更新日志：https://github.com/mychangee/Git-alpha-plus/blob/main/CHANGELOG.md
+- 来源与致谢：见 [CREDITS.md](CREDITS.md)
 
-[主题下载](http://a.gitcafe.net/Git-alpha.zip)
+## 安装
+
+从 Releases 下载 `Git-alpha-<version>.zip`，在 WordPress 后台“外观 -> 主题 -> 添加主题 -> 上传主题”上传并启用；或解压到 `wp-content/themes/`。
+
+![Git-alpha-plus](screenshot.png)
+
 ## 生产环境 WP-Cron 配置
 
 本主题的异步任务依赖 WordPress 定时任务正常执行。生产环境请确保存在可用的 WP-Cron 触发器：

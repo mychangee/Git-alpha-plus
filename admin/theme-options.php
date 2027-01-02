@@ -262,12 +262,12 @@ switch ( $type ) {
 	<div class="panel" id="panel_about">
 		<table class="form-table">
 			<tr>
-				<th><h4>联系方式</h4></th>
+				<th><h4>项目支持</h4></th>
 				<td>
 					<ul>
-						<li>ＱＱ：865113728（推荐）</li>
-						<li>邮箱：<a href="mailto:sp91@qq.com">sp91@qq.com</a></li>
-						<li><p style="font-size:14px;color:#72777c">* 和主题无关的问题恕不回复</p></li>
+						<li>问题反馈：<a target="_blank" href="https://github.com/mychangee/Git-alpha-plus/issues">GitHub Issues</a></li>
+						<li>作者：<a target="_blank" href="https://github.com/mychangee">漫夜长歌</a></li>
+						<li>站点：<a target="_blank" href="https://www.mychangee.com/">mychangee.com</a></li>
 					</ul>
 				</td>
 			</tr>
@@ -275,11 +275,10 @@ switch ( $type ) {
 				<th><h4>相关链接</h4></th>
 				<td>
 					<ul>
-						<li>主题发布页面：<a target="_blank" href="https://gitcafe.net/archives/3589.html">https://gitcafe.net/archives/3589.html</a></li>
-						<li>使用文档页面：<a target="_blank" href="https://gitcafe.net/archives/3275.html">https://gitcafe.net/archives/3275.html</a></li>
-						<li>代码托管页面：<a target="_blank" href="https://googlo.coding.net/public/Git/Git/git/files">https://googlo.coding.net/public/Git/Git/git/files</a></li>
-						<li>更新日志页面：<a target="_blank" href="https://googlo.coding.net/public/Git/Git/git/commits">https://googlo.coding.net/public/Git/Git/git/commits</a></li>
-						<li>主题反馈页面：<a target="_blank" href="https://support.qq.com/products/51158">https://support.qq.com/products/51158</a></li>
+						<li>项目仓库：<a target="_blank" href="https://github.com/mychangee/Git-alpha-plus">https://github.com/mychangee/Git-alpha-plus</a></li>
+						<li>版本发布：<a target="_blank" href="https://github.com/mychangee/Git-alpha-plus/releases">https://github.com/mychangee/Git-alpha-plus/releases</a></li>
+						<li>更新日志：<a target="_blank" href="https://github.com/mychangee/Git-alpha-plus/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
+						<li>使用说明：<a target="_blank" href="https://github.com/mychangee/Git-alpha-plus#readme">README</a></li>
 					</ul>
 				</td>
 			</tr>

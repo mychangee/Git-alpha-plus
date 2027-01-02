@@ -54,7 +54,7 @@ function unregister_d_widget() {
 add_action('widgets_init', 'unregister_d_widget');
 //添加后台左下角文字
 function git_admin_footer_text($text){
-    $text = '感谢使用<a target="_blank" href="https://gitcafe.net/" >Git主题 ' . GIT_VER . '</a>进行创作';
+    $text = '感谢使用 <a target="_blank" href="https://github.com/mychangee/Git-alpha-plus">Git-alpha-plus ' . GIT_VER . '</a> 进行创作';
     return $text;
 }
 add_filter('admin_footer_text', 'git_admin_footer_text');
@@ -2395,7 +2395,7 @@ function git_theme_update_checker() {
         if (!class_exists('ThemeUpdateChecker')) {
             include get_template_directory() . '/modules/updates.php';
         }
-        $GLOBALS['git_theme_update_checker'] = new ThemeUpdateChecker('Git-alpha', 'https://u.gitcafe.net/api/info.json');
+        $GLOBALS['git_theme_update_checker'] = new ThemeUpdateChecker('Git-alpha', 'https://api.github.com/repos/mychangee/Git-alpha-plus/releases/latest');
     }
     return !empty($GLOBALS['git_theme_update_checker']) ? $GLOBALS['git_theme_update_checker'] : null;
 }
@@ -2764,8 +2764,8 @@ function git_custom_adminbar_menu($wp_admin_bar) {
     ));
     $wp_admin_bar->add_menu(array(
         'id' => 'git_guide',
-        'title' => 'Git主题使用文档', /* 设置链接名 */
-        'href' => 'http://gitcafe.net/archives/3275.html', /* 设置链接地址 */
+        'title' => 'Git-alpha-plus 使用文档', /* 设置链接名 */
+        'href' => 'https://github.com/mychangee/Git-alpha-plus#readme', /* 设置链接地址 */
         'meta' => array(
             'target' => '_blank'
         )
@@ -2862,7 +2862,7 @@ function link_the_thumbnail_src(){
     return $post_thumbnail_src;
 }
 
-//文章目录,来自露兜,云落修改
+//文章目录，基于露兜的实现修改
 if (git_get_option('git_article_list')) {
     function article_index($content) {
         $matches = array();
@@ -3068,6 +3068,6 @@ class Git_Tax_Image{
 } // Git_Tax_Image
 
 $wptt_tax_image = new Git_Tax_Image();
-//WordPress函数代码结束,打算在本文件添加代码的建议参照这个方法：http://gitcafe.net/archives/4032.html
+//WordPress函数代码结束，建议将新增代码放在独立文件或子主题中。
 
 

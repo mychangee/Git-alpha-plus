@@ -89,15 +89,36 @@ class ThemeUpdate {
         if (empty($apiResponse) || !is_object($apiResponse)) {
             return null;
         }
-        $valid = isset($apiResponse->version) && !empty($apiResponse->version)
-            && isset($apiResponse->details_url) && !empty($apiResponse->details_url);
-        if (!$valid) {
+        if (isset($apiResponse->version) && !empty($apiResponse->version)
+            && isset($apiResponse->details_url) && !empty($apiResponse->details_url)) {
+            $update = new self();
+            foreach (get_object_vars($apiResponse) as $key => $value) {
+                $update->$key = $value;
+            }
+            return $update;
+        }
+        if (empty($apiResponse->tag_name) || empty($apiResponse->html_url)) {
             return null;
         }
-        $update = new self();
-        foreach (get_object_vars($apiResponse) as $key => $value) {
-            $update->$key = $value;
+        $version = ltrim((string) $apiResponse->tag_name, 'vV');
+        if ($version === '') {
+            return null;
         }
+        $download_url = '';
+        if (isset($apiResponse->assets) && is_array($apiResponse->assets)) {
+            foreach ($apiResponse->assets as $asset) {
+                if (isset($asset->name, $asset->browser_download_url)
+                    && is_string($asset->name)
+                    && substr($asset->name, -4) === '.zip') {
+                    $download_url = (string) $asset->browser_download_url;
+                    break;
+                }
+            }
+        }
+        $update = new self();
+        $update->version = $version;
+        $update->details_url = (string) $apiResponse->html_url;
+        $update->download_url = $download_url;
         return $update;
     }
 

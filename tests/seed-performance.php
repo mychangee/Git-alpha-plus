@@ -226,7 +226,7 @@ $stubs = array(
         array('url_contains' => 'www.baidu.com/s?wd=', 'delay' => 10, 'status' => 200, 'body' => '已收录'),
         array('url_contains' => 'example.test/baidu-submit', 'delay' => 10, 'status' => 200, 'body_json' => array('success' => 1)),
         array('url_contains' => 'sc.ftqq.com', 'delay' => 10, 'status' => 200, 'body' => '{"errno":0}'),
-        array('url_contains' => 'u.gitcafe.net/api/info.json', 'delay' => 10, 'status' => 200, 'body_json' => array('version' => '99.0.0', 'details_url' => 'http://example.test/theme', 'download_url' => 'http://example.test/theme.zip')),
+        array('url_contains' => 'api.github.com/repos/mychangee/Git-alpha-plus/releases/latest', 'delay' => 10, 'status' => 200, 'body_json' => array('tag_name' => 'v99.0.0', 'html_url' => 'http://example.test/release', 'assets' => array(array('name' => 'Git-alpha-99.0.0.zip', 'browser_download_url' => 'http://example.test/theme.zip')))),
         array('url_contains' => 'cn.bing.com/HPImageArchive', 'delay' => 10, 'status' => 200, 'body_json' => array('images' => array(array('url' => '/th?id=pr5')))),
         array('url_contains' => 'example.test/external-link', 'delay' => 10, 'status' => 200, 'body' => '<html><head><title>PR5 External Link</title><meta name="description" content="PR5 external description"></head><body>ok</body></html>'),
     ),
