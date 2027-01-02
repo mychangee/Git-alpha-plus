@@ -1,5 +1,12 @@
 # Changelog
 
+## 12.4.1 - 2027-01-02
+
+### Bug fixes
+
+- Avoid rendering an empty homepage slider wrapper when no slides are configured, removing the blank area above homepage posts.
+- Escape slider URLs, image sources, and titles before output.
+
 ## 12.4.0 - 2027-01-02
 
 ### Security and reliability

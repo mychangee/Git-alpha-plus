@@ -4,9 +4,25 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish, for example v12.4.1'
+        required: true
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  PACKAGE_NAME: Git-alpha
+  CHANGELOG_FILE: CHANGELOG.md
+  REQUIRE_CHANGELOG_SECTION: 'true'
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
   release:
@@ -15,51 +31,119 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
-      - name: Check version and build clean package
+      - name: Validate package name and tag version
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          THEME_VERSION="$(sed -n 's/^[[:space:]]*Version:[[:space:]]*//p' style.css | head -1 | tr -d '\r')"
-          if [ "$VERSION" != "$THEME_VERSION" ]; then
-            echo "Tag version ${VERSION} does not match style.css Version ${THEME_VERSION}" >&2
+          if [[ ! "$PACKAGE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$PACKAGE_NAME" == *..* ]]; then
+            echo "Invalid PACKAGE_NAME: ${PACKAGE_NAME}" >&2
             exit 1
           fi
+          if [[ ! "$RELEASE_TAG" =~ ^v ]]; then
+            echo "RELEASE_TAG must start with v: ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+          VERSION="${RELEASE_TAG#v}"
+          SOURCE_VERSION="$(sed -n 's/^[[:space:]]*Version:[[:space:]]*//p' style.css | head -1 | tr -d '\r')"
+          if [ "$VERSION" != "$SOURCE_VERSION" ]; then
+            echo "Tag version ${VERSION} does not match style.css Version ${SOURCE_VERSION}" >&2
+            exit 1
+          fi
+          if [[ "$VERSION" == *-* ]]; then
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build clean release artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
           rm -rf /tmp/release
-          mkdir -p /tmp/release/Git-alpha
-          git archive "$GITHUB_SHA" | tar -x -C /tmp/release/Git-alpha
-          rm -rf /tmp/release/Git-alpha/tests /tmp/release/Git-alpha/docs /tmp/release/Git-alpha/.github /tmp/release/Git-alpha/.git
-          if find /tmp/release/Git-alpha -maxdepth 2 -type d | grep -Eq '/(tests|docs|\.github)$'; then
-            echo "Release package contains excluded development directories" >&2
+          mkdir -p "/tmp/release/${PACKAGE_NAME}"
+          git archive HEAD | tar -x -C "/tmp/release/${PACKAGE_NAME}"
+
+          rm -rf \
+            "/tmp/release/${PACKAGE_NAME}/tests" \
+            "/tmp/release/${PACKAGE_NAME}/docs" \
+            "/tmp/release/${PACKAGE_NAME}/.github" \
+            "/tmp/release/${PACKAGE_NAME}/.git"
+
+          if find "/tmp/release/${PACKAGE_NAME}" -type f \
+            \( -name '.env' -o -name '.env.*' -o -name '*.pem' -o -name '*.key' -o -name 'id_rsa' -o -name 'secrets.*' -o -name '.DS_Store' \) \
+            -print -quit | grep -q .; then
+            echo "Forbidden file found in release package" >&2
             exit 1
           fi
+          if find "/tmp/release/${PACKAGE_NAME}" -type d \
+            \( -name 'node_modules' -o -name '.git' \) -print -quit | grep -q .; then
+            echo "Forbidden directory found in release package" >&2
+            exit 1
+          fi
+
           cd /tmp/release
-          zip -qr "Git-alpha-${VERSION}.zip" Git-alpha
-          sha256sum "Git-alpha-${VERSION}.zip" > "Git-alpha-${VERSION}.zip.sha256"
-          echo "ASSET=Git-alpha-${VERSION}.zip" >> "$GITHUB_ENV"
-          echo "CHECKSUM=Git-alpha-${VERSION}.zip.sha256" >> "$GITHUB_ENV"
+          zip -qr "${PACKAGE_NAME}-${VERSION}.zip" "${PACKAGE_NAME}"
+          sha256sum "${PACKAGE_NAME}-${VERSION}.zip" > "${PACKAGE_NAME}-${VERSION}.zip.sha256"
+          echo "ASSET=${PACKAGE_NAME}-${VERSION}.zip" >> "$GITHUB_ENV"
+          echo "CHECKSUM=${PACKAGE_NAME}-${VERSION}.zip.sha256" >> "$GITHUB_ENV"
+
           python3 - <<'PY'
-          import os, re
+          import os
+          import re
+          import sys
           from pathlib import Path
-          version = os.environ['GITHUB_REF_NAME'].lstrip('v')
-          changelog = Path('CHANGELOG.md')
+
+          version = os.environ['RELEASE_TAG'].lstrip('v')
+          changelog = Path(os.environ.get('CHANGELOG_FILE', 'CHANGELOG.md'))
+          require_section = os.environ.get('REQUIRE_CHANGELOG_SECTION', 'true').lower() == 'true'
           body = ''
           if changelog.exists():
               text = changelog.read_text(encoding='utf-8')
-              match = re.search(rf'^## {re.escape(version)}\b.*?(?=^## |\Z)', text, re.M | re.S)
+              match = re.search(rf'^##\s+\[?v?{re.escape(version)}\]?\b.*?(?=^##\s|\Z)', text, re.M | re.S)
               if match:
                   body = match.group(0).strip() + '\n'
           if not body:
-              body = f'# Git-alpha {version}\n'
+              if require_section:
+                  print(f'No changelog section for {version} in {changelog}', file=sys.stderr)
+                  raise SystemExit(1)
+              print(f'Warning: no changelog section for {version}; using fallback notes', file=sys.stderr)
+              body = f'# Release {version}\n'
           Path('/tmp/release/release-notes.md').write_text(body, encoding='utf-8')
           PY
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           body_path: /tmp/release/release-notes.md
+          prerelease: ${{ env.PRERELEASE == 'true' }}
           files: |
             /tmp/release/${{ env.ASSET }}
             /tmp/release/${{ env.CHECKSUM }}
+
+      - name: Verify published release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/release/verify
+          for attempt in 1 2 3; do
+            if gh release download "$RELEASE_TAG" \
+              --pattern "$ASSET" \
+              --pattern "$CHECKSUM" \
+              --dir /tmp/release/verify; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "Unable to download published release assets" >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          cd /tmp/release/verify
+          sha256sum -c "$CHECKSUM"
