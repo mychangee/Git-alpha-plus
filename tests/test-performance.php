@@ -386,7 +386,9 @@ try {
     git_perf_assert(strpos($share_output, 'bdsharebuttonbox') !== false && strpos($share_output, 'bds_count') === false, 'share output no longer shows a third-party count');
     git_perf_assert(is_object(git_theme_update_checker()), 'lightweight theme update checker loads');
     foreach (array(
-        'assets/vendor/qrious/4.0.2/qrious.min.js',
+        'assets/vendor/qrcode/1.4.4/qrcode.min.js',
+        'assets/vendor/qrcode/qrious-compat.js',
+        'assets/vendor/qrcode/1.4.4/LICENSE',
         'assets/vendor/sweetalert/2.0.0/sweetalert.min.js',
         'assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js',
         'assets/vendor/html5shiv/3.7.3/html5shiv.min.js',
@@ -397,7 +399,7 @@ try {
     ) as $asset) {
         git_perf_assert(file_exists(get_template_directory() . '/' . $asset), 'vendored asset exists: ' . $asset);
     }
-    git_perf_assert(strpos(git_vendor_asset_url('assets/vendor/qrious/4.0.2/qrious.min.js'), 'ver=') !== false, 'vendor asset url includes version param');
+    git_perf_assert(strpos(git_vendor_asset_url('assets/vendor/qrcode/1.4.4/qrcode.min.js'), 'ver=') !== false, 'vendor asset url includes version param');
 } catch (Throwable $e) {
     $failure = $e->getMessage();
 } finally {

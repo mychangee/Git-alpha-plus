@@ -249,3 +249,11 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
 - Verification: `smoke.sh --lint`, `smoke.sh`, `test-hardening.php`, `test-weauth.php`, `test-payments.php`, and `test-performance.php` all passed. Playwright home/single checks loaded jQuery `3.7.1`, reported zero console/page errors, zero responses >=400, and zero requests to `cdn.bootcss.com`, `cdn.jsdelivr.net`, or `cdn.v2ex.com`.
 - Outstanding operator inputs: production WP-Cron needs loopback or system cron configuration; qrious remains GPL-3.0 and needs license compatibility confirmation with the Apache-2.0 theme distribution.
 - Follow-up PR #7 merged as `355c1c968f04353e442e73f1023eef77a788d050` (`Finish follow-up dependency and asset hardening`).
+
+### Follow-up qrcode and Docker cron
+
+- Replaced GPL-3.0 `qrious` with MIT `qrcode-generator` 1.4.4 plus a local `QRious` compatibility wrapper (`assets/vendor/qrcode/qrious-compat.js`); removed old qrious files and license, updated `assets/vendor/MANIFEST.md`.
+- Updated admin option labels for local-only avatars and local jQuery placement.
+- Added `docs/production-docker-cron.md` with a WordPress CLI sidecar service for Docker Compose and the equivalent host cron command; production Compose still needs the snippet applied in the deployment repository.
+- Manual browser regression passed on home (jQuery 3.7.1, slick carousel initialized, 8 slides), single (share overlay/QR canvas rendered, local QR image generation, comment form fields present and direct HTTP submit 302), admin login/users/theme options pages, and temporary recharge page (`QRious` wrapper and button present). No console/page errors, no HTTP >=400 responses, and no external CDN requests.
+- Added a sanitized production Compose template (`docs/production-docker-compose.yml`), environment variable example (`docs/production-docker.env.example`), and Docker WP-Cron/loopback rationale in `docs/production-docker-cron.md`. Production paths, database password, and machine-specific values are intentionally kept out of tracked files.

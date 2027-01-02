@@ -4,7 +4,8 @@ Retrieved or refreshed 2027-01-01. Runtime pages reference only local copies.
 
 | File | Source | Version | License | License file | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| `assets/vendor/qrious/4.0.2/qrious.min.js` | https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js | 4.0.2 | GPL-3.0 | `assets/vendor/qrious/4.0.2/LICENSE` | `db99dcaf40a926181bce4522477c2efc5924f6c4b29111b6a97faea477c9528b` |
+| `assets/vendor/qrcode/1.4.4/qrcode.min.js` | https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js | 1.4.4 | MIT | `assets/vendor/qrcode/1.4.4/LICENSE` | `bb2365e4902f4f84852cf4025e6f6a60325a682aeafa43fb63b7fc8f098d1ef2` |
+| `assets/vendor/qrcode/qrious-compat.js` | local project implementation for the QRious API | compat | Apache-2.0 | `assets/vendor/qrcode/qrious-compat.LICENSE` | `9769a68e9e89e1cd4ff4be039253715aca5466287177d4c85238f4ac23eb52b2` |
 | `assets/vendor/sweetalert/2.0.0/sweetalert.min.js` | https://cdn.jsdelivr.net/npm/sweetalert@2.0.0/dist/sweetalert.min.js | 2.0.0 | MIT | `assets/vendor/sweetalert/2.0.0/LICENSE` | `287f9510b029a8c7e5e70cbe55119c0ffa1bf6caf8f79b9284e862b97fd1d048` |
 | `assets/vendor/jquery-snowfall/1.7.4/snowfall.min.js` | https://cdn.jsdelivr.net/npm/jquery-snowfall@1.7.4/dist/snowfall.min.js | 1.7.4 | Apache-2.0 (per npm package metadata) | `assets/vendor/jquery-snowfall/1.7.4/LICENSE` | `a77795877faf972b99b3600155871559e8232e08db3a853ee4841692208292b2` |
 | `assets/vendor/html5shiv/3.7.3/html5shiv.min.js` | https://cdn.jsdelivr.net/npm/html5shiv@3.7.3/dist/html5shiv.min.js | 3.7.3 | MIT/GPL2 | `assets/vendor/html5shiv/3.7.3/LICENSE-MIT-AND-GPL2.md` | `f6e0283561ddb33b140e14977ffad57163aa28f7e2e7ff15e51e1475b6657b60` |

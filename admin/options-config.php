@@ -1282,23 +1282,23 @@ $theme_options = array(
 	'高级设置' => array(
 			array(
 				'name'  => '头像来源设置',
-				'desc'  => '头像设置，云落强烈推荐选择随机头像，懒人选择',
+				'desc'  => '头像设置，均使用本地生成头像，不请求外部头像服务',
 				'id'    => 'git_avater',
 				'type'  => 'radio',
 				'options' => array(
-					'git_avatar_rand' => '随机头像【速度最快但随机】',
-					'git_avatar_qn' => '头像镜像【精确头像但速度略慢】'
+					'git_avatar_rand' => '本地随机头像【按用户身份固定】',
+					'git_avatar_qn' => '本地头像【稳定、无外部请求】'
 				),
 				'std'   => 'git_avatar_qn'
 			),
 			array(
 				'name'  => 'jQuery来源设置',
-				'desc'  => '选择一个适合自己的jQuery公共库来源',
+				'desc'  => '选择 jQuery 加载位置，均为本地文件',
 				'id'    => 'git_jqcdn',
 				'type'  => 'radio',
 				'options' => array(
-					'git_jqcdn_upai' => '远程jQuery库【底部加载，速度快，兼容差】',
-					'git_jqcdn_bendi' => '本地jQuery库【头部加载，速度慢，兼容好】'
+					'git_jqcdn_upai' => 'jQuery 底部加载【本地文件】',
+					'git_jqcdn_bendi' => 'jQuery 头部加载【本地文件】'
 				),
 				'std'   => 'git_jqcdn_upai'
 			),
