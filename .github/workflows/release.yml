@@ -98,7 +98,8 @@ jobs:
           from pathlib import Path
 
           version = os.environ['RELEASE_TAG'].lstrip('v')
-          changelog = Path(os.environ.get('CHANGELOG_FILE', 'CHANGELOG.md'))
+          workspace = Path(os.environ.get('GITHUB_WORKSPACE', '.'))
+          changelog = workspace / os.environ.get('CHANGELOG_FILE', 'CHANGELOG.md')
           require_section = os.environ.get('REQUIRE_CHANGELOG_SECTION', 'true').lower() == 'true'
           body = ''
           if changelog.exists():
