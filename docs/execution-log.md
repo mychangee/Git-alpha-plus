@@ -258,3 +258,5 @@ All ten live lanes passed under `python3 /tmp/opencode/pr0_lanes.py`:
 - Manual browser regression passed on home (jQuery 3.7.1, slick carousel initialized, 8 slides), single (share overlay/QR canvas rendered, local QR image generation, comment form fields present and direct HTTP submit 302), admin login/users/theme options pages, and temporary recharge page (`QRious` wrapper and button present). No console/page errors, no HTTP >=400 responses, and no external CDN requests.
 - Added a sanitized production Compose template (`docs/production-docker-compose.yml`), environment variable example (`docs/production-docker.env.example`), and Docker WP-Cron/loopback rationale in `docs/production-docker-cron.md`. Production paths, database password, and machine-specific values are intentionally kept out of tracked files.
 - Follow-up PR #8 merged as `0b999372567462fdb13cd9e55b273910d7ec709e` (`Replace QR library and document Docker cron`).
+
+- Theme release 12.4.0 prepared: bumped `style.css`, added `CHANGELOG.md`, and tagged the release commit.
