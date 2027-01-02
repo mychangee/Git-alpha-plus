@@ -44,3 +44,5 @@ sudo docker pull wordpress:cli-php8.2
 ```
 
 If a mirror does not have a specific tag, the other configured mirrors are tried by Docker; if all fail with a manifest error rather than DNS timeout, verify the tag against another mirror before changing Compose image tags.
+
+Note: `docker.nju.edu.cn` returned HTTP 403 and `docker.mirrors.sjtug.sjtu.edu.cn` failed TLS handshake during verification, so do not rely on those as the only mirrors. `docker.m.daocloud.io` requires the normal Docker Hub token flow and works, but host DNS must resolve its domain first.
