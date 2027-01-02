@@ -10,6 +10,7 @@ Git-alpha-plus 是一款基于 Git 主题继续维护的 WordPress 主题，包�
 - 版本发布：https://github.com/mychangee/Git-alpha-plus/releases
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 来源与致谢：[CREDITS.md](CREDITS.md)
+- 未来规划：[docs/theme-roadmap.md](docs/theme-roadmap.md)
 - 问题反馈：https://github.com/mychangee/Git-alpha-plus/issues
 
 ## 环境要求
