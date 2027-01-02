@@ -1,17 +1,33 @@
 # Production WP-Cron with Docker Compose
 
-Use a dedicated WP-Cron sidecar instead of relying on browser-triggered loopback requests. Add the following service to the production Compose file, reusing the same WordPress data volume, database settings, and network as the existing `wordpress` service.
+## Why WP-Cron is required
+
+The theme's asynchronous work depends on WordPress scheduled events:
+
+- Weibo sync, Baidu submit and Baidu record checks
+- ServerChan comment notifications
+- Bing login background refresh
+- External shortcode metadata fetches
+- Theme update checks
+
+WordPress core scheduled tasks also use WP-Cron. Installations using this theme must have a working runner: a Compose sidecar, a host scheduler, or a reliable loopback. For Docker deployments the sidecar is recommended.
+
+## Recommended Compose sidecar
+
+For a complete sanitized Compose example see `docs/production-docker-compose.yml` and `docs/production-docker.env.example`. Copy the values into an untracked `.env` file next to `compose.yaml`; never commit real paths or passwords.
+
+The sidecar runs WP-CLI directly against the same mounted WordPress directory and joins the Compose network where the MySQL service is reachable as `mysql`.
 
 ```yaml
 services:
   wp-cron:
     image: wordpress:cli-php8.2
+    restart: unless-stopped
     depends_on:
-      wordpress:
-        condition: service_started
       mysql:
         condition: service_healthy
-    restart: unless-stopped
+      wp:
+        condition: service_started
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -19,35 +35,26 @@ services:
           wp cron event run --due-now --path=/var/www/html --allow-root
           sleep 60
         done
-    environment:
-      WORDPRESS_DB_HOST: mysql:3306
-      WORDPRESS_DB_NAME: wordpress
-      WORDPRESS_DB_USER: wordpress
-      WORDPRESS_DB_PASSWORD: wordpress
     volumes:
-      - wp_data:/var/www/html
-      - ./themes/Git-alpha:/var/www/html/wp-content/themes/Git-alpha
+      - "${WORDPRESS_DIR}:/var/www/html"
 ```
 
-Adjust volume names, paths, database credentials, and service names to match the production Compose file. Keep one scheduler only: when this sidecar is enabled, set `DISABLE_WP_CRON=true` in the WordPress configuration so loopback requests do not run the same queue concurrently.
+Set `DISABLE_WP_CRON` in `wp-config.php` so only the sidecar runs the queue:
 
 ```php
 define('DISABLE_WP_CRON', true);
 ```
 
-If `DISABLE_WP_CRON` was added through `WORDPRESS_CONFIG_EXTRA`, include that constant there instead of editing `wp-config.php` manually.
+## Loopback alternative and why it is not used here
 
-Verify after deploy:
+The default WordPress loopback calls the configured site URL, usually a public HTTPS domain such as `https://example.com/wp-cron.php`, from inside the PHP container. That request can traverse DNS, a load balancer, reverse proxy, NAT hairpinning, TLS termination, WAF, or HTTP authentication. In Docker it can fail when the container cannot reach its own public URL, and it adds latency and dependence on the public network path.
 
-```bash
-docker compose logs -f wp-cron
-docker compose exec wp-cron wp cron event list --path=/var/www/html --allow-root
-```
+The sidecar does not make an HTTP request at all. It loads the same WordPress files through WP-CLI and connects directly to MySQL on the Compose network, avoiding Apache, DNS, TLS, the reverse proxy, and public firewall rules.
 
-After a publish or comment, `git_async_last_cron_run` should update and the WordPress admin notice about overdue async jobs should disappear.
+## Other options
 
-If a sidecar cannot be used, configure a host cron with the same command:
+- Host cron or systemd timer calling `wp cron event run --due-now` through `docker compose exec` or `docker exec`.
+- Kubernetes CronJob if the production deployment moves to Kubernetes.
+- `supercronic` or `crond` sidecar for multi-schedule setups.
 
-```cron
-* * * * * cd /var/www/html && wp cron event run --due-now --allow-root >> /var/log/wp-cron.log 2>&1
-```
+`ALTERNATE_WP_CRON` is not recommended because it executes scheduled work during page requests and can delay responses.

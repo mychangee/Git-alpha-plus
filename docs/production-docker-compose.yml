@@ -1,0 +1,60 @@
+services:
+  mysql:
+    image: mysql:8.2
+    container_name: mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+    volumes:
+      - "${MYSQL_DATA_DIR}:/var/lib/mysql"
+      - "${MYSQL_LOG_DIR}:/var/log/mysql"
+      - "${MYSQL_CONF_DIR}:/etc/mysql/conf.d"
+      - "${MYSQL_FILES_DIR}:/var/lib/mysql-files"
+      - "${MYSQL_CONFIG_FILE}:/etc/mysql/my.cnf"
+    networks:
+      default:
+        aliases:
+          - mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  wp:
+    image: wordpress:7.2-php8.2-apache
+    container_name: wp
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    volumes:
+      - "${WORDPRESS_DIR}:/var/www/html"
+      - "${WORDPRESS_LOG_DIR}:/var/log/apache2/"
+    networks:
+      default:
+
+  wp-cron:
+    image: wordpress:cli-php8.2
+    container_name: wp-cron
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      wp:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          wp cron event run --due-now --path=/var/www/html --allow-root
+          sleep 60
+        done
+    volumes:
+      - "${WORDPRESS_DIR}:/var/www/html"
+    networks:
+      default:
